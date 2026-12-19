@@ -24,7 +24,7 @@ a new session. Try `$zae:what-now`. For a local checkout, replace
 
 ```
 /plugin marketplace add zeroae/skills
-/plugin install zae@zeroae.com
+/plugin install zae@zeroae
 ```
 
 On Claude Code 2.1.275 or later, one step does both:

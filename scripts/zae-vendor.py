@@ -26,8 +26,8 @@ plugins/<plugin>/ that neither file lists is our own and this script leaves it a
                    update is available)
   check            the copied files equal what vendored.json records; without
                    --plugin, for every plugin that has such records
-  install          add the zeroae.com marketplace from GitHub (zeroae/skills)
-                   and install zae@zeroae.com (once per machine)
+  install          add the zeroae marketplace from GitHub (zeroae/skills)
+                   and install zae@zeroae (once per machine)
 
 <dest> is the component's path inside the plugin, e.g. skills/unslop.
 """
