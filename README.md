@@ -22,7 +22,7 @@ For Claude Code, install any plugin with the following commands.
 
 ```
 /plugin marketplace add zeroae/skills
-/plugin install {plugin-name}@zeroae.com
+/plugin install {plugin-name}@zeroae
 ```
 
 Or browse in `/plugin > Discover`
