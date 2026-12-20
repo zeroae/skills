@@ -2,7 +2,6 @@
 import os
 import shutil
 import subprocess
-import tempfile
 from pathlib import Path
 
 from conftest import REPO
@@ -19,13 +18,9 @@ def fake(folder: Path, name: str, says: str) -> Path:
 
 
 def run(path: list[Path], *args: str) -> subprocess.CompletedProcess:
-    # Beside the folders given, PATH holds only dirname, which the wrapper calls: no antt, no npx.
-    tools = path[0].parent / "tools" if path[0].parent != WRAPPER.parent.parent else Path(tempfile.mkdtemp())
-    tools.mkdir(exist_ok=True)
-    if not (tools / "dirname").exists():
-        (tools / "dirname").symlink_to(shutil.which("dirname"))
-    env = {**os.environ, "PATH": os.pathsep.join([*map(str, path), str(tools)])}
-    return subprocess.run([str(WRAPPER), *args], env=env, capture_output=True, text=True)
+    # PATH holds the folders given and no others: no antt, no npx.
+    env = {**os.environ, "PATH": os.pathsep.join(map(str, path))}
+    return subprocess.run([str(WRAPPER), *args], env=env, capture_output=True, text=True, timeout=10)
 
 
 def test_an_installed_antt_is_used_with_the_arguments(tmp_path):
@@ -43,6 +38,17 @@ def test_the_wrapper_does_not_call_itself(tmp_path):
     link = tmp_path / "link"
     link.symlink_to(WRAPPER.parent)
     assert run([link, installed], "--version").stdout == "installed --version\n"
+
+
+def test_another_copy_of_the_wrapper_is_skipped(tmp_path):
+    # Two versions of the plugin on one PATH: each took the other for an installed antt, for ever.
+    other = tmp_path / "other"
+    other.mkdir()
+    shutil.copy(WRAPPER, other / "antt")
+    node = fake(tmp_path / "node", "npx", "npx")
+    assert run([WRAPPER.parent, other, node], "--version").stdout == "npx -y @zeroae/antt --version\n"
+    installed = fake(tmp_path / "installed", "antt", "installed")
+    assert run([other, WRAPPER.parent, installed], "--version").stdout == "installed --version\n"
 
 
 def test_without_antt_the_npm_package_is_run_through_npx(tmp_path):
