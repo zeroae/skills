@@ -12,13 +12,13 @@ The checker, its library and its docs come in one npm package. If the shell has 
 
 ## Project and loop
 
-`antt init demo` starts a library `demo` in the current folder: `antt-project.json`, beside a folder `src/` whose root module is `src/Lib.antt`. In the file, `ANTT` is written out:
+`antt init demo` starts a library `demo` in the current folder: `antt-project.json`, beside a folder `src/` whose root module is `src/Lib.antt`. `.antt/lib` is a link to the library, which every `antt` command makes and git ignores: commit the project file as it is.
 
 ```json
-{"name": "demo", "mounts": {"std": "ANTT/lib", "native": "ANTT/lib/native"}, "native-extensions": ["nat"]}
+{"name": "demo", "mounts": {"std": ".antt/lib", "native": ".antt/lib/native"}, "native-extensions": ["nat"]}
 ```
 
-A file is a module only if its parent names it: `pub mod Foo` in `src/Lib.antt` makes `src/Foo.antt` the module `demo.Foo`. A sibling is imported through the library's name, `from demo.Foo use f`, and sees only what is `pub`. `omega` and `grind` need the extension `nat`. If a check says `cannot mount`, the library has moved: `antt init` sets the two mounts again and keeps the rest of the file.
+A file is a module only if its parent names it: `pub mod Foo` in `src/Lib.antt` makes `src/Foo.antt` the module `demo.Foo`. A sibling is imported through the library's name, `from demo.Foo use f`, and sees only what is `pub`. `omega` and `grind` need the extension `nat`. If a check says `cannot mount` at `std` or `native`, the file has an old path: `antt init` sets the two mounts again and keeps the rest of the file.
 
 ```
 antt check --allow-holes src/Foo.antt   # while working: goals and errors of one file

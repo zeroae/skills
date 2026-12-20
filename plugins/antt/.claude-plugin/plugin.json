@@ -1,6 +1,6 @@
 {
   "name": "antt",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Write and check AnTT proofs: the skill from Anthropic's Rattle repository, a language server for .antt files, and the antt checker fetched from npm on first use",
   "author": {
     "name": "ZeroAE",
