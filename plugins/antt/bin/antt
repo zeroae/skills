@@ -2,13 +2,15 @@
 # antt, for the agent's shell and for the language server: the one installed on this
 # machine if there is one, else the npm package @zeroae/antt through npx, which fetches
 # it on first use. Claude Code puts this folder on the Bash tool's PATH.
-self=$(cd "$(dirname "$0")" && pwd -P)
 old_ifs=$IFS
 IFS=:
 for dir in $PATH; do
   [ -n "$dir" ] && [ -f "$dir/antt" ] && [ -x "$dir/antt" ] || continue
-  # Skip this file, or it would call itself for ever.
-  [ "$(cd "$dir" 2>/dev/null && pwd -P)" = "$self" ] && continue
+  # Skip this file and every other copy of it (another version of the plugin), known by the
+  # second line: two copies would call each other for ever. Keep that line's start as it is.
+  second=
+  { read -r _ && read -r second; } 2>/dev/null <"$dir/antt"
+  case $second in "# antt, for the agent's shell"*) continue ;; esac
   IFS=$old_ifs
   exec "$dir/antt" "$@"
 done
