@@ -70,28 +70,30 @@ for plugin_dir in "$PLUGINS_DIR"/*/; do
     agy_manifest="$plugin_dir/.antigravity-plugin/plugin.json"
     if [[ -f "$agy_manifest" ]]; then
         if command -v agy &>/dev/null; then
-            if agy plugin validate "$plugin_dir" &>/dev/null; then
+            if agy_out=$(agy plugin validate "$plugin_dir" 2>&1); then
                 log_ok "Antigravity manifest valid"
             else
                 log_error "Antigravity validation failed"
-                agy plugin validate "$plugin_dir" 2>&1 | sed 's/^/    /'
+                echo "$agy_out" | sed 's/^/    /'
             fi
-        elif python3 -c "import json; json.load(open('$agy_manifest'))" 2>/dev/null; then
+        elif python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$agy_manifest" 2>/dev/null; then
             log_ok "Antigravity manifest JSON valid (agy CLI not available for full validation)"
         else
             log_error "Invalid JSON in .antigravity-plugin/plugin.json"
         fi
 
-        if python3 -c "
+        # The same name and version as the Claude manifest, and neither empty.
+        if mismatch=$(python3 -c '
 import json, sys
-c = json.load(open(sys.argv[1]))
-a = json.load(open(sys.argv[2]))
-assert c.get('name') == a.get('name'), f'name mismatch: {c.get(\"name\")} vs {a.get(\"name\")}'
-assert c.get('version') == a.get('version'), f'version mismatch: {c.get(\"version\")} vs {a.get(\"version\")}'
-" "$manifest" "$agy_manifest" 2>/dev/null; then
+c, a = (json.load(open(f)) for f in sys.argv[1:3])
+bad = [f"{k}: {c.get(k)!r} vs {a.get(k)!r}" for k in ("name", "version")
+       if not isinstance(c.get(k), str) or not c.get(k) or c.get(k) != a.get(k)]
+print("; ".join(bad))
+sys.exit(1 if bad else 0)
+' "$manifest" "$agy_manifest" 2>&1); then
             log_ok "Antigravity manifest matches Claude manifest"
         else
-            log_error "Antigravity manifest name/version does not match .claude-plugin/plugin.json"
+            log_error "Antigravity manifest does not match .claude-plugin/plugin.json: $mismatch"
         fi
     fi
 

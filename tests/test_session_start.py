@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import time
 import os
 import shutil
 import subprocess
@@ -324,29 +325,6 @@ def test_antigravity_routes_skills_via_inject_steps(repo, machine):
     assert "git-cliff" in text
 
 
-def test_antigravity_detected_from_stdin_without_flag(repo):
-    payload = {
-        "conversationId": "conv-456",
-        "workspacePaths": [str(repo)],
-        "cwd": str(repo),
-        "hookEventName": "SessionStart",
-    }
-    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
-    env["PLUGIN_ROOT"] = str(PLUGIN)
-    run = subprocess.run(
-        [sys.executable, str(HOOK)],
-        cwd=PLUGIN,
-        input=json.dumps(payload),
-        capture_output=True,
-        text=True,
-        check=True,
-        env=env,
-    )
-    out = json.loads(run.stdout)
-    text = out["injectSteps"][0]["systemMessage"]["systemMessage"]
-    assert "- `what-now`:" in text and "$zae:" not in text
-
-
 def test_antigravity_non_git_workspace_does_not_pick_up_plugin_repo(tmp_path):
     payload = {
         "conversationId": "conv-789",
@@ -370,3 +348,60 @@ def test_antigravity_non_git_workspace_does_not_pick_up_plugin_repo(tmp_path):
     paths = paths_in(refs)
     assert [p.parent for p in paths] == [PLUGIN / "references"] * 4
     assert "## Tools missing here" not in text
+
+
+def antigravity(payload, cwd, *, close=True, timeout=10):
+    """Run the hook the way Antigravity's hooks.json does; return the injected text."""
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
+    env["PLUGIN_ROOT"] = str(PLUGIN)
+    proc = subprocess.Popen(
+        [sys.executable, str(HOOK), "--host", "antigravity"],
+        cwd=cwd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env,
+    )
+    proc.stdin.write(json.dumps(payload))
+    proc.stdin.flush()
+    if close:
+        proc.stdin.close()
+    out = proc.stdout.read()
+    proc.wait(timeout=timeout)
+    return json.loads(out)["injectSteps"][0]["systemMessage"]["systemMessage"]
+
+
+def tracker_override(repo):
+    ours = repo / "docs" / "agents" / "issue-tracker.md"
+    ours.parent.mkdir(parents=True)
+    ours.write_text("# Issue tracker: Local\n")
+    return ours
+
+
+def test_antigravity_without_a_workspace_has_no_repo(repo):
+    # The hook's own cwd is a repo (in Antigravity, a local checkout of the plugin): it must not be used.
+    ours = tracker_override(repo)
+    text = antigravity({"conversationId": "c", "cwd": "", "workspacePaths": []}, cwd=repo)
+    assert str(ours) not in text
+
+
+def test_antigravity_falls_back_to_a_workspace_that_is_a_repo(repo, tmp_path):
+    ours = tracker_override(repo)
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    payload = {"cwd": str(notes), "workspacePaths": [str(notes), str(repo)]}
+    assert str(ours) in antigravity(payload, cwd=PLUGIN)
+
+
+def test_antigravity_does_not_wait_for_stdin_to_close(repo):
+    ours = tracker_override(repo)
+    started = time.monotonic()
+    text = antigravity({"cwd": str(repo)}, cwd=PLUGIN, close=False)
+    assert str(ours) in text and time.monotonic() - started < 5
+
+
+def test_claude_and_codex_ignore_stdin(repo):
+    ours = tracker_override(repo)
+    for extra in ({}, {"PLUGIN_ROOT": str(PLUGIN)}):
+        env = {**os.environ, **extra}
+        run = subprocess.run(
+            [sys.executable, str(HOOK)], cwd=repo, input=json.dumps({"cwd": "/", "hook_event_name": "SessionStart"}),
+            capture_output=True, text=True, check=True, env=env, timeout=10,
+        )
+        assert str(ours) in json.loads(run.stdout)["hookSpecificOutput"]["additionalContext"]

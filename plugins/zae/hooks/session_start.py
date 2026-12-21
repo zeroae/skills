@@ -19,6 +19,9 @@ the language-server plugin is enabled and its server is on PATH, and, in a
 repo with tags, whether release notes can be made. It prints only what is
 missing, each with the command that fixes it, and installs nothing.
 
+Antigravity runs the hook from the plugin's folder with `--host antigravity`
+and says on stdin where the session works; only that host reads stdin.
+
 Nothing here may fail a session: any error reads as "not a repo" or "no
 settings", and the hook exits 0.
 """
@@ -30,13 +33,12 @@ import select
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 TIMEOUT_S = 5
-# Codex supplies PLUGIN_ROOT as well as the Claude compatibility alias.
-CODEX = bool(os.environ.get("PLUGIN_ROOT"))
-HOSTS = ("claude", "codex", "antigravity")
-ANTIGRAVITY_KEYS = ("conversationId", "artifactDirectoryPath", "workspacePaths", "hookEventName")
+# How long Antigravity's payload may take to arrive in full.
+PAYLOAD_S = 2.0
 OVERRIDABLE = ("issue-tracker.md", "triage-labels.md", "domain.md")
 # Each section: its title, the reference file, and zae's own one-line summary.
 SECTIONS = (
@@ -129,61 +131,46 @@ TOOLS_RULE = (
 )
 
 
-def detect_host(payload: dict | None = None, cli_host: str | None = None) -> str:
-    if cli_host in HOSTS:
-        return cli_host
-    if isinstance(payload, dict) and any(key in payload for key in ANTIGRAVITY_KEYS):
+def detect_host(argv: list[str] | tuple[str, ...] = ()) -> str:
+    """Antigravity's command passes --host antigravity; Codex sets PLUGIN_ROOT."""
+    if list(argv[:2]) == ["--host", "antigravity"]:
         return "antigravity"
-    if os.environ.get("PLUGIN_ROOT"):
-        return "codex"
-    return "claude"
+    return "codex" if os.environ.get("PLUGIN_ROOT") else "claude"
 
 
-def parse_cli_host(argv: list[str]) -> str | None:
-    for i, arg in enumerate(argv):
-        if arg == "--host" and i + 1 < len(argv) and argv[i + 1] in HOSTS:
-            return argv[i + 1]
-        if arg.startswith("--host="):
-            value = arg.split("=", 1)[1]
-            if value in HOSTS:
-                return value
-    return None
-
-
-def read_stdin(wait_s: float = 0.05) -> dict:
-    """Read a hook JSON payload from stdin if available; empty dict otherwise."""
+def read_payload(limit_s: float = PAYLOAD_S) -> dict:
+    """Antigravity's JSON payload from stdin, read until it parses, stdin ends or
+    the time is up, so a host that leaves stdin open cannot hang the hook."""
     try:
-        if sys.stdin is None or sys.stdin.isatty():
-            return {}
-        try:
-            fd = sys.stdin.fileno()
-        except (AttributeError, OSError, ValueError):
-            fd = None
-        if fd is not None:
+        fd = sys.stdin.fileno()
+        deadline = time.monotonic() + limit_s
+        raw = b""
+        while (left := deadline - time.monotonic()) > 0:
+            if not select.select([fd], [], [], left)[0]:
+                break
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                break
+            raw += chunk
             try:
-                ready, _, _ = select.select([fd], [], [], wait_s)
-            except (OSError, ValueError):
-                ready = [fd]
-            if not ready:
-                return {}
-        raw = sys.stdin.read().strip()
-        if not raw:
-            return {}
-        data = json.loads(raw)
-        return data if isinstance(data, dict) else {}
+                data = json.loads(raw)
+            except ValueError:
+                continue
+            return data if isinstance(data, dict) else {}
     except Exception:
-        return {}
+        pass
+    return {}
 
 
-def payload_cwd(payload: dict) -> Path | None:
-    cwd = payload.get("cwd")
-    if isinstance(cwd, str) and cwd:
-        return Path(cwd)
-    workspaces = payload.get("workspacePaths")
-    if isinstance(workspaces, list):
-        for entry in workspaces:
-            if isinstance(entry, str) and entry:
-                return Path(entry)
+def workspace_repo(payload: dict) -> Path | None:
+    """The repo of the session's cwd, else of its first workspace that is one.
+    Never the hook's own cwd: in Antigravity that is the plugin's folder."""
+    candidates = [payload.get("cwd"), *(payload.get("workspacePaths") or [])]
+    for entry in candidates:
+        if isinstance(entry, str) and entry:
+            repo = repo_root(Path(entry))
+            if repo is not None:
+                return repo
     return None
 
 
@@ -350,12 +337,10 @@ def format_output(text: str, host: str) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     try:
-        cli_host = parse_cli_host(sys.argv[1:] if argv is None else argv)
-        payload = read_stdin(wait_s=0.5 if cli_host == "antigravity" else 0.05)
-        host = detect_host(payload, cli_host)
+        host = detect_host(sys.argv[1:] if argv is None else argv)
         root = os.environ.get("PLUGIN_ROOT") or os.environ.get("CLAUDE_PLUGIN_ROOT")
         plugin_root = Path(root) if root else Path(__file__).resolve().parent.parent
-        repo = repo_root(payload_cwd(payload))
+        repo = workspace_repo(read_payload()) if host == "antigravity" else repo_root()
         text = context(repo, plugin_root, host)
         if text:
             found = checked_tools(repo, host)
