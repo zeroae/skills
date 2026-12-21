@@ -4,7 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
-import time
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -353,24 +353,31 @@ def test_antigravity_non_git_workspace_does_not_pick_up_plugin_repo(tmp_path):
 def run_hook(args, payload, cwd, env, *, close=True, timeout=10):
     """Run the hook with payload on stdin, left open unless close; its JSON output.
     Fails, instead of hanging, when the hook is still running after timeout."""
-    proc = subprocess.Popen(
-        [sys.executable, str(HOOK), *args], cwd=cwd, env=env,
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
-    )
-    try:
-        proc.stdin.write(json.dumps(payload))
-        proc.stdin.flush()
-        if close:
-            proc.stdin.close()
-        proc.wait(timeout=timeout)
-        assert proc.returncode == 0
-        return json.loads(proc.stdout.read())
-    finally:
-        proc.kill()
-        proc.wait()
-        for pipe in (proc.stdin, proc.stdout):
-            if not pipe.closed:
-                pipe.close()
+    # stdout goes to a file, so no pipe buffer can fill while we wait for the exit.
+    with tempfile.TemporaryFile("w+") as out:
+        proc = subprocess.Popen(
+            [sys.executable, str(HOOK), *args], cwd=cwd, env=env,
+            stdin=subprocess.PIPE, stdout=out, text=True,
+        )
+        try:
+            try:
+                proc.stdin.write(json.dumps(payload))
+                proc.stdin.flush()
+                if close:
+                    proc.stdin.close()
+            except BrokenPipeError:  # a host that ignores stdin may exit first
+                pass
+            proc.wait(timeout=timeout)
+            assert proc.returncode == 0
+            out.seek(0)
+            return json.loads(out.read())
+        finally:
+            proc.kill()
+            proc.wait()
+            try:
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
 
 
 def host_env(**extra):
@@ -412,16 +419,15 @@ def test_antigravity_survives_a_malformed_workspace_list(repo):
 
 
 def test_antigravity_does_not_wait_for_stdin_to_close(repo):
+    # Had the hook waited for stdin to close, its deadline would pass with no payload, and no repo.
     ours = tracker_override(repo)
-    started = time.monotonic()
-    text = antigravity({"cwd": str(repo)}, cwd=PLUGIN, close=False)
-    # Faster than the hook's own deadline: it went on as soon as the JSON parsed.
-    assert str(ours) in text and time.monotonic() - started < load_hook().PAYLOAD_S
+    assert str(ours) in antigravity({"cwd": str(repo)}, cwd=PLUGIN, close=False)
 
 
 def test_claude_and_codex_ignore_stdin(repo):
     ours = tracker_override(repo)
     payload = {"cwd": "/", "workspacePaths": ["/"], "hookEventName": "SessionStart"}
     for env in (host_env(), host_env(PLUGIN_ROOT=str(PLUGIN))):
-        out = run_hook([], payload, repo, env, close=False)
-        assert str(ours) in out["hookSpecificOutput"]["additionalContext"]
+        text = run_hook([], payload, repo, env, close=False)["hookSpecificOutput"]["additionalContext"]
+        assert str(ours) in text
+        assert ("$zae:" in text) == ("PLUGIN_ROOT" in env)  # the Codex rule, or the Claude one

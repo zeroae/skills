@@ -161,8 +161,8 @@ def read_payload(limit_s: float = PAYLOAD_S) -> dict:
         done.set()
 
     threading.Thread(target=read, daemon=True).start()
-    done.wait(limit_s)
-    return dict(found)
+    # found is written before done is set, so only a finished read is used.
+    return found if done.wait(limit_s) else {}
 
 
 def workspace_repo(payload: dict) -> Path | None:
@@ -207,7 +207,7 @@ def repo_root(cwd: Path | None = None) -> Path | None:
     cmd = ["git", *(["-C", str(cwd)] if cwd is not None else []), "rev-parse", "--show-toplevel"]
     try:
         run = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S)
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, ValueError, subprocess.SubprocessError):  # ValueError: a NUL in the path
         return None
     return Path(run.stdout.strip()) if run.returncode == 0 and run.stdout.strip() else None
 

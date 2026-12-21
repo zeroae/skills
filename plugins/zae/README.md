@@ -206,7 +206,9 @@ plugins/zae` (agy copies it, so reinstall after edits), then run
 `uv run pytest -q plugins/zae/evals/antigravity.py`. These are the same three
 cases as Codex's below, each an `agy -p` session on your account in a
 throwaway ledger repo: the hook must run, and the answers name `/implement`
-and `/close-spec` without changing the repo.
+and `/close-spec` without changing or committing to the repo. agy has no
+read-only mode, so the sessions run with `--dangerously-skip-permissions`;
+those checks catch changes to the repo only after the fact.
 
 ### Codex CLI
 

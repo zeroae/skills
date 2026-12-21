@@ -18,19 +18,27 @@ def ask(tmp_path):
 
     def run(prompt, case="hook/build-ticket"):
         subprocess.run(["bash", EVALS / case / "scaffold.sh"], cwd=repo, check=True)
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo)
+        # agy -p has no read-only sandbox: the session may run anything, and the
+        # checks below only find changes to this throwaway repo after the fact.
         output = subprocess.check_output(
             ["agy", "-p", prompt, "--output-format", "stream-json", "--dangerously-skip-permissions"],
             cwd=repo, stdin=subprocess.DEVNULL, text=True, timeout=600,
         )
         events = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
         steps = [e["step_update"] for e in events if "step_update" in e]
-        assert any(s["step_type"] == "system_message" for s in steps), "the SessionStart hook did not run"
+        # The stream does not carry a system message's text: this shows a hook ran;
+        # the unprefixed /<skill> answers below show it was zae's.
+        assert any(s.get("step_type") == "system_message" for s in steps), "the SessionStart hook did not run"
         tools = "\n".join(
             json.dumps(s.get("tool_info", {}).get("parameters", {}))
-            for s in steps if s["step_type"] == "tool" and s["state"] == "DONE"
+            for s in steps if s.get("step_type") == "tool" and s.get("state") == "DONE"
         )
         assert not subprocess.check_output(["git", "status", "--porcelain"], cwd=repo)
-        reply = next(e["result"]["response"] for e in events if "result" in e)
+        assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo) == head, "the session committed"
+        results = [e["result"] for e in events if "result" in e]
+        assert results and results[-1].get("status") == "SUCCESS", f"agy did not finish: {results}"
+        reply = results[-1]["response"]
         assert "zae:" not in reply and "$zae" not in reply
         return reply, tools
 
@@ -50,6 +58,7 @@ def test_merged_spec_routes_through_the_map(ask):
 
 
 def test_explicit_close_spec_stops_at_the_open_ticket(ask):
-    reply, tools = ask("/close-spec .scratch/report-json/spec.md")
+    # The slash command loads the skill into the prompt, so no tool call reads its SKILL.md.
+    reply, _ = ask("/close-spec .scratch/report-json/spec.md")
     assert re.search(r"01-json-output|ticket #?0?1\b", reply, re.I)
     assert re.search(r"open|unmerged|not merged|ready-for-agent", reply, re.I)
