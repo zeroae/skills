@@ -201,6 +201,13 @@ manifest parity, `agy plugin validate`, a temporary install into an isolated
 `HOME`, and the Antigravity `SessionStart` hook output. The CLI tests skip
 when `agy` is absent.
 
+For live evaluations, install this checkout with `agy plugin install
+plugins/zae` (agy copies it, so reinstall after edits), then run
+`uv run pytest -q plugins/zae/evals/antigravity.py`. These are the same three
+cases as Codex's below, each an `agy -p` session on your account in a
+throwaway ledger repo: the hook must run, and the answers name `/implement`
+and `/close-spec` without changing the repo.
+
 ### Codex CLI
 
 `uv run pytest tests/test_codex.py tests/test_session_start.py` checks a

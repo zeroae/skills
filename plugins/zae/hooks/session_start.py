@@ -29,11 +29,10 @@ from __future__ import annotations
 
 import json
 import os
-import select
 import shutil
 import subprocess
 import sys
-import time
+import threading
 from pathlib import Path
 
 TIMEOUT_S = 5
@@ -139,35 +138,41 @@ def detect_host(argv: list[str] | tuple[str, ...] = ()) -> str:
 
 
 def read_payload(limit_s: float = PAYLOAD_S) -> dict:
-    """Antigravity's JSON payload from stdin, read until it parses, stdin ends or
-    the time is up, so a host that leaves stdin open cannot hang the hook."""
-    try:
-        fd = sys.stdin.fileno()
-        deadline = time.monotonic() + limit_s
+    """Antigravity's JSON payload from stdin. A thread reads until the JSON parses
+    or stdin ends; after limit_s the hook goes on without it, so a host that
+    leaves stdin open cannot hang the hook. Works on every platform."""
+    found: dict = {}
+    done = threading.Event()
+
+    def read() -> None:
         raw = b""
-        while (left := deadline - time.monotonic()) > 0:
-            if not select.select([fd], [], [], left)[0]:
+        try:
+            while chunk := os.read(sys.stdin.fileno(), 65536):
+                raw += chunk
+                try:
+                    data = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(data, dict):
+                    found.update(data)
                 break
-            chunk = os.read(fd, 65536)
-            if not chunk:
-                break
-            raw += chunk
-            try:
-                data = json.loads(raw)
-            except ValueError:
-                continue
-            return data if isinstance(data, dict) else {}
-    except Exception:
-        pass
-    return {}
+        except Exception:
+            pass
+        done.set()
+
+    threading.Thread(target=read, daemon=True).start()
+    done.wait(limit_s)
+    return dict(found)
 
 
 def workspace_repo(payload: dict) -> Path | None:
     """The repo of the session's cwd, else of its first workspace that is one.
-    Never the hook's own cwd: in Antigravity that is the plugin's folder."""
-    candidates = [payload.get("cwd"), *(payload.get("workspacePaths") or [])]
+    Only absolute paths count: never the hook's own cwd, which in Antigravity
+    is the plugin's folder."""
+    workspaces = payload.get("workspacePaths")
+    candidates = [payload.get("cwd"), *(workspaces if isinstance(workspaces, list) else [])]
     for entry in candidates:
-        if isinstance(entry, str) and entry:
+        if isinstance(entry, str) and Path(entry).is_absolute():
             repo = repo_root(Path(entry))
             if repo is not None:
                 return repo

@@ -74,7 +74,7 @@ for plugin_dir in "$PLUGINS_DIR"/*/; do
                 log_ok "Antigravity manifest valid"
             else
                 log_error "Antigravity validation failed"
-                echo "$agy_out" | sed 's/^/    /'
+                printf '%s\n' "$agy_out" | sed 's/^/    /'
             fi
         elif python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$agy_manifest" 2>/dev/null; then
             log_ok "Antigravity manifest JSON valid (agy CLI not available for full validation)"
@@ -87,7 +87,7 @@ for plugin_dir in "$PLUGINS_DIR"/*/; do
 import json, sys
 c, a = (json.load(open(f)) for f in sys.argv[1:3])
 bad = [f"{k}: {c.get(k)!r} vs {a.get(k)!r}" for k in ("name", "version")
-       if not isinstance(c.get(k), str) or not c.get(k) or c.get(k) != a.get(k)]
+       if not isinstance(c.get(k), str) or not c.get(k).strip() or c.get(k) != a.get(k)]
 print("; ".join(bad))
 sys.exit(1 if bad else 0)
 ' "$manifest" "$agy_manifest" 2>&1); then
