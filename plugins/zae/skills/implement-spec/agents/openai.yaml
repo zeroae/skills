@@ -1,5 +1,5 @@
 interface:
-  display_name: "Implement Spec"
+  display_name: "zae:implement-spec"
   short_description: "Build the tickets of a spec on one integration branch."
 policy:
   allow_implicit_invocation: false

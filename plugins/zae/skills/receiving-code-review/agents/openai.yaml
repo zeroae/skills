@@ -1,0 +1,3 @@
+interface:
+  display_name: "zae:receiving-code-review"
+  short_description: "Give each review finding one outcome"

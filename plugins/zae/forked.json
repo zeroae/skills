@@ -8,6 +8,22 @@
       "license_file": "licenses/t3dotgg__tstack.txt",
       "forked_on": "2026-12-15"
     },
+    "skills/codebase-design": {
+      "upstream": "https://github.com/mattpocock/skills.git",
+      "path": "skills/engineering/codebase-design",
+      "ref": "26fa27ad68141638ee4bc87a99b37dbca79a13da",
+      "license": "MIT",
+      "license_file": "licenses/mattpocock__skills.txt",
+      "forked_on": "2026-12-20"
+    },
+    "skills/council": {
+      "upstream": "https://github.com/t3dotgg/tstack.git",
+      "path": "skills/council",
+      "ref": "b4260d887cf22bd26617cdf86847138577d46414",
+      "license": "MIT",
+      "license_file": "licenses/t3dotgg__tstack.txt",
+      "forked_on": "2026-12-20"
+    },
     "skills/diagnosing-bugs": {
       "upstream": "https://github.com/mattpocock/skills.git",
       "path": "skills/engineering/diagnosing-bugs",
@@ -64,6 +80,14 @@
       "license_file": "licenses/mattpocock__skills.txt",
       "forked_on": "2026-12-12"
     },
+    "skills/leaving-pr-comments": {
+      "upstream": "https://github.com/t3dotgg/tstack.git",
+      "path": "skills/leaving-pr-comments",
+      "ref": "1b7c50ecfdd85154180fa0282a75a7f635ea451e",
+      "license": "MIT",
+      "license_file": "licenses/t3dotgg__tstack.txt",
+      "forked_on": "2026-12-20"
+    },
     "skills/pr": {
       "upstream": "https://github.com/mattpocock/skills.git",
       "path": "skills/engineering/pr",
@@ -87,6 +111,14 @@
       "license": "MIT",
       "license_file": "licenses/obra__superpowers.txt",
       "forked_on": "2026-12-13"
+    },
+    "skills/research": {
+      "upstream": "https://github.com/mattpocock/skills.git",
+      "path": "skills/engineering/research",
+      "ref": "26fa27ad68141638ee4bc87a99b37dbca79a13da",
+      "license": "MIT",
+      "license_file": "licenses/mattpocock__skills.txt",
+      "forked_on": "2026-12-20"
     },
     "skills/review": {
       "upstream": "https://github.com/mattpocock/skills.git",
@@ -129,6 +161,22 @@
       "license_file": "licenses/mattpocock__skills.txt",
       "forked_on": "2026-12-13"
     },
+    "skills/unslop": {
+      "upstream": "https://github.com/michael-denyer/pstack-claude.git",
+      "path": "plugins/pstack/skills/unslop",
+      "ref": "57e5f8db6fb5fa727f9f9d32a4dc56a385be22e4",
+      "license": "MIT",
+      "license_file": "licenses/michael-denyer__pstack-claude__plugins-pstack.txt",
+      "forked_on": "2026-12-20"
+    },
+    "skills/wait-what": {
+      "upstream": "https://github.com/mattpocock/skills.git",
+      "path": "skills/productivity/wait-what",
+      "ref": "26fa27ad68141638ee4bc87a99b37dbca79a13da",
+      "license": "MIT",
+      "license_file": "licenses/mattpocock__skills.txt",
+      "forked_on": "2026-12-20"
+    },
     "skills/wayfinder": {
       "upstream": "https://github.com/mattpocock/skills.git",
       "path": "skills/engineering/wayfinder",
@@ -137,6 +185,14 @@
       "license_file": "licenses/mattpocock__skills.txt",
       "forked_on": "2026-12-12",
       "merged_on": "2026-12-13"
+    },
+    "skills/wizard": {
+      "upstream": "https://github.com/mattpocock/skills.git",
+      "path": "skills/engineering/wizard",
+      "ref": "26fa27ad68141638ee4bc87a99b37dbca79a13da",
+      "license": "MIT",
+      "license_file": "licenses/mattpocock__skills.txt",
+      "forked_on": "2026-12-20"
     },
     "skills/writing-for-agents": {
       "upstream": "https://github.com/mattpocock/skills.git",
