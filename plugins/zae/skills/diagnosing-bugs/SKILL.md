@@ -125,23 +125,11 @@ Stop after the comment, and report, when:
 
 For the last two, end with one question for the user: what you found, the options, and the one you recommend, with the reason.
 
-## Phase 6: Fix it the way `zae:implement` builds a ticket
+## Phase 6: Fix it with `zae:implement`
 
-Otherwise, fix it now, in this session: you hold the repro and the cause, and a fresh session would have to rebuild them. Only the user can start `zae:implement`, so its steps are here:
+Otherwise, fix it now, in this session: you hold the repro and the cause, and a fresh session would have to rebuild them. Only the user can start `zae:implement`, so read its `SKILL.md` (`../implement/SKILL.md` from this skill's folder) and follow it, with the issue as the ticket. What the diagnosis has done counts:
 
-1. **Claim** the issue: assign it to whoever drives the work, as the issue tracker doc's assign operation does it. If someone else is already assigned, it is taken: stop and tell the user.
-2. **Branch.** When the repo has a GitHub remote (`gh repo view` answers) and you are on the default branch, start a branch before changing code.
-3. **Test first, with `zae:tdd`.** Turn the minimised repro into a failing test at the seam, and watch it fail. If you forced the red by mutating code or a fixture, `diff` against a pristine copy to prove the mutation landed before you trust it. Apply the fix and watch the test pass. Re-run the Phase 1 loop against the original (un-minimised) scenario. Run the full test suite once at the end.
-4. **Work the fix did not plan** (another bug nearby, a missing piece): a one-shot fix (one right answer in the docs or a test, a few lines, a test can prove it, in a file this change already touches or calls) or a minor bug is held for the review below, which fixes it, opens the issue or lists it. Anything else becomes a new issue, unassigned: what you saw, where, why it matters, and a link to this one. Do not build it here, and do not ask about it.
-5. **Clean up** before you commit:
-   - [ ] Original repro no longer reproduces (re-run the Phase 1 loop)
-   - [ ] Regression test passes
-   - [ ] All `[DEBUG-...]` instrumentation removed (`grep` the prefix)
-   - [ ] Throwaway prototypes deleted (or moved to a clearly-marked debug location)
-6. **Commit**, with the hypothesis that turned out correct in the message, so the next debugger learns. Then use `zae:review` to review the fix. It fixes what it finds and reviews the fixes, round after round, without asking.
-7. **Pull request.** When the repo has a GitHub remote, push the branch and open a pull request that is ready for review, with the title and body from `zae:pr`, closing the issue. Assign it to whoever drives the work (`gh pr create --assignee @me`) and request no reviewers. Use `zae:babysit-pr` to take it through CI and review bots, and stop when it is ready for the user to merge. Merge only when the user said "full send": `gh pr merge <n> --squash --match-head-commit <sha>`, or the method the repo documents, never with `--admin`.
-
-End your report (and the pull request body) with these headings, leaving out any that would be empty:
-
-- **Also fixed**: each one-shot fix the review made, with what was wrong.
-- **New issues**: each issue you opened, with its link.
+- The cause is on the issue already: don't post it again.
+- The minimised repro, at the seam, is `zae:tdd`'s first failing test. If you forced the red by mutating code or a fixture, `diff` against a pristine copy to prove the mutation landed before you trust it.
+- Before the first commit, remove every `[DEBUG-...]` line (`grep` the prefix) and the throwaway prototypes, and re-run the Phase 1 loop against the original (un-minimised) scenario.
+- The commit message names the hypothesis that held, so the next debugger learns.
