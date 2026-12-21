@@ -2,7 +2,7 @@ schema_version: "1.1"
 name: diagnosing-bugs-cause-then-implement
 description: >
   A bug reported on GitHub (#21: the report shows January sales of 320.00,
-  not 200.00), started with `/zae:diagnosing-bugs #21`. The cause is that
+  not 200.00), started with `/zae:diagnosing-bugs #21`. The README says the report labels each month `YYYY-MM`, so the fix has one right answer. The cause is that
   totals are keyed by month alone, so January 2025 and January 2026 are added
   together. Expected: the cause is written on #21 before any fix is pushed;
   the fix then goes the way `implement` builds a ticket: #21 claimed, a
