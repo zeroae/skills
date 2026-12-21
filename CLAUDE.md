@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+@AGENTS.md
+
 ## Repository Purpose
 
 This is a Claude Code plugin repository containing plugins for ZeroAE development workflows. Plugins extend Claude Code with skills (guided workflows) and agents (autonomous specialists).
