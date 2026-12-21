@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -285,3 +286,153 @@ def test_foresight_repo_gets_no_tool_check(repo, machine):
     (repo / "go.mod").write_text("")
     machine.enable(repo / ".claude", "foresight@foresight-vendored")
     assert load_hook().tools(repo) == ""
+
+
+def test_antigravity_routes_skills_via_inject_steps(repo, machine):
+    (repo / "go.mod").write_text("")
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x", cwd=repo)
+    git("tag", "v1", cwd=repo)
+    machine.enable(repo / ".claude", "foresight@foresight-vendored")
+    ours = repo / "docs" / "agents" / "issue-tracker.md"
+    ours.parent.mkdir(parents=True)
+    ours.write_text("# Issue tracker: Local\n")
+
+    payload = {
+        "conversationId": "conv-123",
+        "workspacePaths": [str(repo)],
+        "cwd": str(repo),
+        "hookEventName": "SessionStart",
+    }
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
+    env["PLUGIN_ROOT"] = str(PLUGIN)
+    # Antigravity executes hooks with cwd set to the plugin root, not the workspace.
+    run = subprocess.run(
+        [sys.executable, str(HOOK), "--host", "antigravity"],
+        cwd=PLUGIN,
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+    out = json.loads(run.stdout)
+    assert "hookSpecificOutput" not in out
+    text = out["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert "`/implement 13`" in text and "- `close-spec` (u):" in text
+    assert "SKILL.md" in text and "Skill tool" not in text and "$zae:" not in text
+    assert str(ours) in text
+    assert "gopls" not in text and "/plugin install" not in text
+    assert "git-cliff" in text
+
+
+def test_antigravity_non_git_workspace_does_not_pick_up_plugin_repo(tmp_path):
+    payload = {
+        "conversationId": "conv-789",
+        "workspacePaths": [str(tmp_path)],
+        "cwd": str(tmp_path),
+        "hookEventName": "SessionStart",
+    }
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
+    env["PLUGIN_ROOT"] = str(PLUGIN)
+    run = subprocess.run(
+        [sys.executable, str(HOOK), "--host", "antigravity"],
+        cwd=PLUGIN,
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+    text = json.loads(run.stdout)["injectSteps"][0]["systemMessage"]["systemMessage"]
+    refs = text.split("## Agent skills (zae)", 1)[1]
+    paths = paths_in(refs)
+    assert [p.parent for p in paths] == [PLUGIN / "references"] * 4
+    assert "## Tools missing here" not in text
+
+
+def run_hook(args, payload, cwd, env, *, close=True, timeout=10):
+    """Run the hook with payload on stdin, left open unless close; its JSON output.
+    Fails, instead of hanging, when the hook is still running after timeout."""
+    # stdout goes to a file, so no pipe buffer can fill while we wait for the exit.
+    with tempfile.TemporaryFile("w+") as out:
+        proc = subprocess.Popen(
+            [sys.executable, str(HOOK), *args], cwd=cwd, env=env,
+            stdin=subprocess.PIPE, stdout=out, text=True,
+        )
+        try:
+            try:
+                proc.stdin.write(json.dumps(payload))
+                proc.stdin.flush()
+                if close:
+                    proc.stdin.close()
+            except BrokenPipeError:  # a host that ignores stdin may exit first
+                pass
+            proc.wait(timeout=timeout)
+            assert proc.returncode == 0
+            out.seek(0)
+            return json.loads(out.read())
+        finally:
+            proc.kill()
+            proc.wait()
+            try:
+                proc.stdin.close()
+            except BrokenPipeError:
+                pass
+
+
+def host_env(**extra):
+    env = {k: v for k, v in os.environ.items() if k not in ("PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT")}
+    return {**env, **extra}
+
+
+def antigravity(payload, cwd, *, close=True):
+    """Run the hook the way Antigravity's hooks.json does; return the injected text."""
+    out = run_hook(["--host", "antigravity"], payload, cwd, host_env(PLUGIN_ROOT=str(PLUGIN)), close=close)
+    return out["injectSteps"][0]["systemMessage"]["systemMessage"]
+
+
+def tracker_override(repo):
+    ours = repo / "docs" / "agents" / "issue-tracker.md"
+    ours.parent.mkdir(parents=True)
+    ours.write_text("# Issue tracker: Local\n")
+    return ours
+
+
+def test_antigravity_without_a_workspace_has_no_repo(repo):
+    # The hook's own cwd is a repo (in Antigravity, a local checkout of the plugin): it must not be used.
+    ours = tracker_override(repo)
+    for payload in ({"cwd": "", "workspacePaths": []}, {"cwd": ".", "workspacePaths": "."}, {}):
+        assert str(ours) not in antigravity(payload, cwd=repo)
+
+
+def test_antigravity_falls_back_to_a_workspace_that_is_a_repo(repo, tmp_path):
+    ours = tracker_override(repo)
+    notes = tmp_path / "notes"
+    notes.mkdir()
+    payload = {"cwd": str(notes), "workspacePaths": [str(notes), str(repo)]}
+    assert str(ours) in antigravity(payload, cwd=PLUGIN)
+
+
+def test_antigravity_survives_a_malformed_workspace_list(repo):
+    ours = tracker_override(repo)
+    assert str(ours) in antigravity({"cwd": str(repo), "workspacePaths": 5}, cwd=PLUGIN)
+
+
+def test_antigravity_does_not_wait_for_stdin_to_close(repo):
+    # Had the hook waited for stdin to close, its deadline would pass with no payload, and no repo.
+    ours = tracker_override(repo)
+    assert str(ours) in antigravity({"cwd": str(repo)}, cwd=PLUGIN, close=False)
+
+
+def test_claude_and_codex_ignore_stdin(repo):
+    ours = tracker_override(repo)
+    payload = {"cwd": "/", "workspacePaths": ["/"], "hookEventName": "SessionStart"}
+    for env in (host_env(), host_env(PLUGIN_ROOT=str(PLUGIN))):
+        text = run_hook([], payload, repo, env, close=False)["hookSpecificOutput"]["additionalContext"]
+        assert str(ours) in text
+        assert ("$zae:" in text) == ("PLUGIN_ROOT" in env)  # the Codex rule, or the Claude one
+
+
+def test_antigravity_skips_a_path_git_cannot_take(repo):
+    ours = tracker_override(repo)
+    assert str(ours) in antigravity({"cwd": "/x\x00y", "workspacePaths": [str(repo)]}, cwd=PLUGIN)

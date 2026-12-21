@@ -19,6 +19,9 @@ the language-server plugin is enabled and its server is on PATH, and, in a
 repo with tags, whether release notes can be made. It prints only what is
 missing, each with the command that fixes it, and installs nothing.
 
+Antigravity runs the hook from the plugin's folder with `--host antigravity`
+and says on stdin where the session works; only that host reads stdin.
+
 Nothing here may fail a session: any error reads as "not a repo" or "no
 settings", and the hook exits 0.
 """
@@ -29,11 +32,12 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 TIMEOUT_S = 5
-# Codex supplies PLUGIN_ROOT as well as the Claude compatibility alias.
-CODEX = bool(os.environ.get("PLUGIN_ROOT"))
+# How long Antigravity's payload may take to arrive in full.
+PAYLOAD_S = 2.0
 OVERRIDABLE = ("issue-tracker.md", "triage-labels.md", "domain.md")
 # Each section: its title, the reference file, and zae's own one-line summary.
 SECTIONS = (
@@ -97,6 +101,16 @@ CODEX_RULE = (
     "(u) marks a skill only the user can start. Unless the user explicitly selected it, "
     "show the exact mention with its argument (for example `$zae:implement 13`) and stop."
 )
+ANTIGRAVITY_RULE = (
+    "Before you act on a request, check whether a skill below fits it. "
+    "For a matching skill, read and follow its SKILL.md from the available skills list "
+    "(in Antigravity, skills are registered without the `zae:` prefix, so `zae:tdd` is `tdd`). "
+    "If unsure, read `what-now`. The user's instructions take precedence.\n\n"
+    "(u) marks a skill only the user can start, by typing its slash command. Unless the user explicitly "
+    "invoked it, do not do its work by your own habits: show the exact command with its argument "
+    "(for example `/implement 13`) and stop."
+)
+RULES = {"claude": CLAUDE_RULE, "codex": CODEX_RULE, "antigravity": ANTIGRAVITY_RULE}
 
 # Each language: the files that mark it, at the repo root or one folder down,
 # then the plugin of `claude-plugins-official`, its server and the command
@@ -116,6 +130,55 @@ TOOLS_RULE = (
 )
 
 
+def detect_host(argv: list[str] | tuple[str, ...] = ()) -> str:
+    """Antigravity's command passes --host antigravity; Codex sets PLUGIN_ROOT."""
+    if list(argv[:2]) == ["--host", "antigravity"]:
+        return "antigravity"
+    return "codex" if os.environ.get("PLUGIN_ROOT") else "claude"
+
+
+def read_payload(limit_s: float = PAYLOAD_S) -> dict:
+    """Antigravity's JSON payload from stdin. A thread reads until the JSON parses
+    or stdin ends; after limit_s the hook goes on without it, so a host that
+    leaves stdin open cannot hang the hook. Works on every platform."""
+    found: dict = {}
+    done = threading.Event()
+
+    def read() -> None:
+        raw = b""
+        try:
+            while chunk := os.read(sys.stdin.fileno(), 65536):
+                raw += chunk
+                try:
+                    data = json.loads(raw)
+                except ValueError:
+                    continue
+                if isinstance(data, dict):
+                    found.update(data)
+                break
+        except Exception:
+            pass
+        done.set()
+
+    threading.Thread(target=read, daemon=True).start()
+    # found is written before done is set, so only a finished read is used.
+    return found if done.wait(limit_s) else {}
+
+
+def workspace_repo(payload: dict) -> Path | None:
+    """The repo of the session's cwd, else of its first workspace that is one.
+    Only absolute paths count: never the hook's own cwd, which in Antigravity
+    is the plugin's folder."""
+    workspaces = payload.get("workspacePaths")
+    candidates = [payload.get("cwd"), *(workspaces if isinstance(workspaces, list) else [])]
+    for entry in candidates:
+        if isinstance(entry, str) and Path(entry).is_absolute():
+            repo = repo_root(Path(entry))
+            if repo is not None:
+                return repo
+    return None
+
+
 def user_only(skill_file: Path) -> bool | None:
     """Whether only the user can start the skill; None when it cannot be read."""
     try:
@@ -125,31 +188,32 @@ def user_only(skill_file: Path) -> bool | None:
     return any(line.replace(" ", "") == "disable-model-invocation:true" for line in front.splitlines())
 
 
-def skill_list(plugin_root: Path) -> str:
-    parts = ["# zae: skills first", CODEX_RULE if CODEX else CLAUDE_RULE]
+def skill_list(plugin_root: Path, host: str | None = None) -> str:
+    resolved = host or detect_host()
+    prefix = "" if resolved == "antigravity" else "zae:"
+    parts = ["# zae: skills first", RULES[resolved]]
     for stage, skills in STAGES:
         lines = []
         for name, summary in skills:
             mark = user_only(plugin_root / "skills" / name / "SKILL.md")
             if mark is not None:
-                lines.append(f"- `zae:{name}`{' (u)' if mark else ''}: {summary}")
+                lines.append(f"- `{prefix}{name}`{' (u)' if mark else ''}: {summary}")
         if lines:
             parts.append(stage + "\n" + "\n".join(lines))
     return "\n\n".join(parts)
 
 
-def repo_root() -> Path | None:
+def repo_root(cwd: Path | None = None) -> Path | None:
+    cmd = ["git", *(["-C", str(cwd)] if cwd is not None else []), "rev-parse", "--show-toplevel"]
     try:
-        run = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, timeout=TIMEOUT_S
-        )
-    except (OSError, subprocess.SubprocessError):
+        run = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT_S)
+    except (OSError, ValueError, subprocess.SubprocessError):  # ValueError: a NUL in the path
         return None
     return Path(run.stdout.strip()) if run.returncode == 0 and run.stdout.strip() else None
 
 
-def foresight_enabled(repo: Path) -> bool:
-    if CODEX:
+def foresight_enabled(repo: Path, host: str | None = None) -> bool:
+    if (host or detect_host()) != "claude":
         return False
     try:
         settings = json.loads((repo / ".claude" / "settings.json").read_text())
@@ -169,10 +233,11 @@ def first_heading(path: Path) -> str:
     return ""
 
 
-def context(repo: Path | None, plugin_root: Path) -> str:
-    if repo is not None and foresight_enabled(repo):
+def context(repo: Path | None, plugin_root: Path, host: str | None = None) -> str:
+    resolved = host or detect_host()
+    if repo is not None and foresight_enabled(repo, resolved):
         return ""
-    parts = [skill_list(plugin_root), "## Agent skills (zae)"]
+    parts = [skill_list(plugin_root, resolved), "## Agent skills (zae)"]
     for title, name, summary in SECTIONS:
         own = repo / "docs" / "agents" / name if repo is not None and name in OVERRIDABLE else None
         if own is not None and own.is_file():
@@ -240,12 +305,13 @@ def has_tags(repo: Path) -> bool:
     return run.returncode == 0 and bool(run.stdout.strip())
 
 
-def tools(repo: Path | None) -> str:
+def tools(repo: Path | None, host: str | None = None) -> str:
     """What is missing here, each with the command that fixes it; empty when nothing is."""
-    if repo is None or foresight_enabled(repo):
+    resolved = host or detect_host()
+    if repo is None or foresight_enabled(repo, resolved):
         return ""
     missing = []
-    if not CODEX:
+    if resolved == "claude":
         enabled = enabled_plugins(repo)
         for name, plugin, server, install in languages(repo):
             if plugin not in enabled:
@@ -261,23 +327,30 @@ def tools(repo: Path | None) -> str:
     return "\n\n".join(["## Tools missing here", TOOLS_RULE, "\n".join(missing)]) + "\n"
 
 
-def checked_tools(repo: Path | None) -> str:
+def checked_tools(repo: Path | None, host: str | None = None) -> str:
     try:
-        return tools(repo)
+        return tools(repo, host)
     except Exception:  # a failed check reads as nothing missing, and the rest still prints
         return ""
 
 
-def main() -> int:
+def format_output(text: str, host: str) -> dict:
+    if host == "antigravity":
+        return {"injectSteps": [{"systemMessage": {"systemMessage": text}}]}
+    return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
+
+
+def main(argv: list[str] | None = None) -> int:
     try:
+        host = detect_host(sys.argv[1:] if argv is None else argv)
         root = os.environ.get("PLUGIN_ROOT") or os.environ.get("CLAUDE_PLUGIN_ROOT")
         plugin_root = Path(root) if root else Path(__file__).resolve().parent.parent
-        repo = repo_root()
-        text = context(repo, plugin_root)
+        repo = workspace_repo(read_payload()) if host == "antigravity" else repo_root()
+        text = context(repo, plugin_root, host)
         if text:
-            found = checked_tools(repo)
+            found = checked_tools(repo, host)
             text += "\n" + found if found else ""
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}))
+            print(json.dumps(format_output(text, host)))
     except Exception:  # a hook must never fail the session
         pass
     return 0

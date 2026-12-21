@@ -5,9 +5,17 @@ skills, tstack's pull request shepherding and a few others, each pinned to an
 upstream commit, and changes them one at a time where we work differently.
 The plan is in
 [the design](../../docs/superpowers/specs/2026-12-11-own-skill-stack-design.md).
-Call a skill as `$zae:<name>` in Codex or `/zae:<name>` in Claude Code.
+Call a skill as `$zae:<name>` in Codex, `/zae:<name>` in Claude Code, or `/<name>` in Antigravity.
 
 ## Install
+
+### Antigravity
+
+```bash
+agy plugin install https://github.com/zeroae/skills/tree/main/plugins/zae
+```
+
+For a local checkout, pass `./plugins/zae` (or add `{"entries": [{"path": "/path/to/skills/plugins", "include_only": ["zae", "antt"]}]}` to `~/.gemini/config/plugins.json`). Try `/what-now`.
 
 ### Codex CLI
 
@@ -90,12 +98,12 @@ command to type and stops, so the work goes through the skill:
 
 So no repo needs setting up. A repo with its own `docs/agents/<file>` gets
 that file instead. In Claude Code, enabling foresight in the repo silences
-the hook. Codex ignores Claude settings.
+the hook. Codex and Antigravity ignore Claude settings.
 
 In Claude Code, for each language the hook finds at the repo root
 or one folder down (Rust, Python, TypeScript, Go), it checks that the
 language-server plugin of `claude-plugins-official` is enabled and that its
-server is on `PATH`. In a repo with tags, both hosts check that `git-cliff` or `uvx`
+server is on `PATH`. In a repo with tags, all hosts check that `git-cliff` or `uvx`
 is there for the release notes. When something is missing, the session tells
 you once, with the command that fixes it, and installs nothing. When nothing
 is missing, the hook prints nothing about tools.
@@ -185,6 +193,22 @@ upstream's changes again; it then loses its link to upstream. Keep its
 license file in `licenses/` and say where it came from in the table above.
 
 ## Testing skills
+
+### Antigravity
+
+`uv run pytest tests/test_antigravity.py tests/test_session_start.py` checks
+manifest parity, `agy plugin validate`, a temporary install into an isolated
+`HOME`, and the Antigravity `SessionStart` hook output. The CLI tests skip
+when `agy` is absent.
+
+For live evaluations, install this checkout with `agy plugin install
+plugins/zae` (agy copies it, so reinstall after edits), then run
+`uv run pytest -q plugins/zae/evals/antigravity.py`. These are the same three
+cases as Codex's below, each an `agy -p` session on your account in a
+throwaway ledger repo: the hook must run, and the answers name `/implement`
+and `/close-spec` without changing or committing to the repo. agy has no
+read-only mode, so the sessions run with `--dangerously-skip-permissions`;
+those checks catch changes to the repo only after the fact.
 
 ### Codex CLI
 

@@ -16,6 +16,7 @@ This is a Claude Code plugin repository containing plugins for ZeroAE developmen
 
 # Validate specific plugin
 claude plugin validate plugins/cspy
+agy plugin validate plugins/zae
 
 # Test a skill invocation (in Claude Code)
 /cspy:audit
@@ -27,7 +28,9 @@ Each plugin follows this structure:
 ```
 plugins/{name}/
 ├── .claude-plugin/
-│   └── plugin.json      # Manifest (name, version, skills path)
+│   └── plugin.json      # Claude Code manifest (name, version, skills path)
+├── .antigravity-plugin/
+│   └── plugin.json      # Optional: Antigravity manifest (name, displayName, version)
 ├── skills/
 │   └── {skill-name}/
 │       ├── SKILL.md     # Skill definition with YAML frontmatter

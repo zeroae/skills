@@ -1,0 +1,11 @@
+{
+  "zae-session-start": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/session_start.py --host antigravity",
+        "timeout": 10
+      }
+    ]
+  }
+}

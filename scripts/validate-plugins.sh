@@ -66,6 +66,37 @@ for plugin_dir in "$PLUGINS_DIR"/*/; do
         fi
     fi
 
+    # Check 2b: Validate Antigravity manifest (if present)
+    agy_manifest="$plugin_dir/.antigravity-plugin/plugin.json"
+    if [[ -f "$agy_manifest" ]]; then
+        if command -v agy &>/dev/null; then
+            if agy_out=$(agy plugin validate "$plugin_dir" 2>&1); then
+                log_ok "Antigravity manifest valid"
+            else
+                log_error "Antigravity validation failed"
+                printf '%s\n' "$agy_out" | sed 's/^/    /'
+            fi
+        elif python3 -c 'import json, sys; json.load(open(sys.argv[1]))' "$agy_manifest" 2>/dev/null; then
+            log_ok "Antigravity manifest JSON valid (agy CLI not available for full validation)"
+        else
+            log_error "Invalid JSON in .antigravity-plugin/plugin.json"
+        fi
+
+        # The same name and version as the Claude manifest, and neither empty.
+        if mismatch=$(python3 -c '
+import json, sys
+c, a = (json.load(open(f)) for f in sys.argv[1:3])
+bad = [f"{k}: {c.get(k)!r} vs {a.get(k)!r}" for k in ("name", "version")
+       if not isinstance(c.get(k), str) or not c.get(k).strip() or c.get(k) != a.get(k)]
+print("; ".join(bad))
+sys.exit(1 if bad else 0)
+' "$manifest" "$agy_manifest" 2>&1); then
+            log_ok "Antigravity manifest matches Claude manifest"
+        else
+            log_error "Antigravity manifest does not match .claude-plugin/plugin.json: $mismatch"
+        fi
+    fi
+
     # Check 3: Plugin listed in marketplace.json
     if [[ -n "${MARKETPLACE_PLUGINS:-}" ]]; then
         if echo "$MARKETPLACE_PLUGINS" | grep -qw "$plugin_name"; then

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "antt",
+  "displayName": "AnTT",
+  "version": "0.2.0",
+  "description": "Write and check AnTT proofs: the skill from Anthropic's Rattle repository, a language server for .antt files, and the antt checker fetched from npm on first use",
+  "author": {
+    "name": "ZeroAE",
+    "url": "https://github.com/zeroae"
+  },
+  "repository": "https://github.com/zeroae/skills",
+  "license": "MIT",
+  "keywords": ["antt", "proofs", "type-theory", "lsp", "vendored"]
+}
