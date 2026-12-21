@@ -8,6 +8,14 @@
       "license_file": "licenses/t3dotgg__tstack.txt",
       "forked_on": "2026-12-15"
     },
+    "skills/diagnosing-bugs": {
+      "upstream": "https://github.com/mattpocock/skills.git",
+      "path": "skills/engineering/diagnosing-bugs",
+      "ref": "26fa27ad68141638ee4bc87a99b37dbca79a13da",
+      "license": "MIT",
+      "license_file": "licenses/mattpocock__skills.txt",
+      "forked_on": "2026-12-20"
+    },
     "skills/domain-modeling": {
       "upstream": "https://github.com/mattpocock/skills.git",
       "path": "skills/engineering/domain-modeling",

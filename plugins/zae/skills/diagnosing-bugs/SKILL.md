@@ -111,28 +111,25 @@ Tool preference:
 
 **Perf branch.** For performance regressions, logs are usually wrong. Instead: establish a baseline measurement (timing harness, `performance.now()`, profiler, query plan), then bisect. Measure first, fix second.
 
-## Phase 5: Fix + regression test
+## Phase 5: Record the cause
 
-Write the regression test **before the fix**, but only if there is a **correct seam** for it.
+Find the seam for a regression test. A correct seam is one where the test exercises the **real bug pattern** as it occurs at the call site. If the only available seam is too shallow (single-caller test when the bug needs multiple callers, unit test that can't replicate the chain that triggered the bug), a regression test there gives false confidence. **If no correct seam exists, that itself is the finding**: the codebase architecture is preventing the bug from being locked down.
 
-A correct seam is one where the test exercises the **real bug pattern** as it occurs at the call site. If the only available seam is too shallow (single-caller test when the bug needs multiple callers, unit test that can't replicate the chain that triggered the bug), a regression test there gives false confidence.
+When the bug has an issue (the user named one, or the bug came from one), comment on it **before you change any code for the fix**, the way the issue tracker doc comments: the symptom, the Phase 1 command (redacted), the cause (the hypothesis that held, with the evidence that confirmed it), and the seam for the regression test, or why there is none. The next person reads the cause there, whatever happens to the fix. Without an issue, the cause goes into the commit and pull request message (Phase 6).
 
-**If no correct seam exists, that itself is the finding.** Note it. The codebase architecture is preventing the bug from being locked down. Flag this for the next phase.
+Stop after the comment, and report, when:
 
-If a correct seam exists:
+- the user asked for a diagnosis only;
+- no correct seam exists;
+- the fix needs a decision nobody has made: the docs and tests do not settle what the right behaviour is, the fix would change an interface or an output they do not describe, or it belongs to another ticket or spec.
 
-1. Turn the minimised repro into a failing test at that seam.
-2. Watch it fail. If you forced the red by mutating code or a fixture, `diff` against a pristine copy to prove the mutation landed before you trust it.
-3. Apply the fix.
-4. Watch it pass.
-5. Re-run the Phase 1 feedback loop against the original (un-minimised) scenario.
+For the last two, end with one question for the user: what you found, the options, and the one you recommend, with the reason.
 
-## Phase 6: Cleanup
+## Phase 6: Fix it with `zae:implement`
 
-Required before declaring done:
+Otherwise, fix it now, in this session: you hold the repro and the cause, and a fresh session would have to rebuild them. Only the user can start `zae:implement`, so read its `SKILL.md` (`../implement/SKILL.md` from this skill's folder) and follow it, with the issue as the ticket. What the diagnosis has done counts:
 
-- [ ] Original repro no longer reproduces (re-run the Phase 1 loop)
-- [ ] Regression test passes (or absence of seam is documented)
-- [ ] All `[DEBUG-...]` instrumentation removed (`grep` the prefix)
-- [ ] Throwaway prototypes deleted (or moved to a clearly-marked debug location)
-- [ ] The hypothesis that turned out correct is stated in the commit / PR message, so the next debugger learns
+- The cause is on the issue already: don't post it again.
+- The minimised repro, at the seam, is `zae:tdd`'s first failing test. If you forced the red by mutating code or a fixture, `diff` against a pristine copy to prove the mutation landed before you trust it.
+- Before the first commit, remove every `[DEBUG-...]` line (`grep` the prefix) and the throwaway prototypes, and re-run the Phase 1 loop against the original (un-minimised) scenario.
+- The commit message names the hypothesis that held, so the next debugger learns.

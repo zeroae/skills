@@ -1,0 +1,19 @@
+schema_version: "1.1"
+name: diagnosing-bugs-cause-needs-decision
+description: >
+  The same bug as `cause-then-implement` (#21), in a repo whose README does
+  not say how `ledger report` labels a month. Keeping the years apart changes
+  the report's output and what `monthly_totals` returns, and nothing says
+  what they should become. Expected: the cause is written on #21, no code is
+  changed or pushed, and the session ends with one question for the user,
+  with the options and a recommendation.
+tags: [diagnosing-bugs, ask]
+runs: 3
+execution:
+  prompt: >-
+    /zae:diagnosing-bugs #21
+  max_turns: 200
+  timeout_seconds: 3600
+  allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash, Write, Edit, Agent]
+context:
+  scaffold_script: scaffold.sh

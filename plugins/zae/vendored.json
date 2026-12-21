@@ -22,17 +22,6 @@
       "content_sha256": "42ed34a7a9b06d13edc4e1ae5aadac787bd2d7bb34e9cfd52839169da2a51121",
       "needs_review": []
     },
-    "skills/diagnosing-bugs": {
-      "upstream": "https://github.com/mattpocock/skills.git",
-      "path": "skills/engineering/diagnosing-bugs",
-      "ref": "26fa27ad68141638ee4bc87a99b37dbca79a13da",
-      "object": "5fdd6cc53385395441910b026c72d71768e993d4",
-      "license": "MIT",
-      "license_file": "licenses/mattpocock__skills.txt",
-      "vendored_on": "2026-12-12",
-      "content_sha256": "d4de1fd8b4d9f069e2711e71372eedf1d431e0ef3c1d9ffccfac8d88b40eb00f",
-      "needs_review": []
-    },
     "skills/leaving-pr-comments": {
       "upstream": "https://github.com/t3dotgg/tstack.git",
       "path": "skills/leaving-pr-comments",
