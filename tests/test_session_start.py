@@ -285,3 +285,88 @@ def test_foresight_repo_gets_no_tool_check(repo, machine):
     (repo / "go.mod").write_text("")
     machine.enable(repo / ".claude", "foresight@foresight-vendored")
     assert load_hook().tools(repo) == ""
+
+
+def test_antigravity_routes_skills_via_inject_steps(repo, machine):
+    (repo / "go.mod").write_text("")
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x", cwd=repo)
+    git("tag", "v1", cwd=repo)
+    machine.enable(repo / ".claude", "foresight@foresight-vendored")
+    ours = repo / "docs" / "agents" / "issue-tracker.md"
+    ours.parent.mkdir(parents=True)
+    ours.write_text("# Issue tracker: Local\n")
+
+    payload = {
+        "conversationId": "conv-123",
+        "workspacePaths": [str(repo)],
+        "cwd": str(repo),
+        "hookEventName": "SessionStart",
+    }
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
+    env["PLUGIN_ROOT"] = str(PLUGIN)
+    # Antigravity executes hooks with cwd set to the plugin root, not the workspace.
+    run = subprocess.run(
+        [sys.executable, str(HOOK), "--host", "antigravity"],
+        cwd=PLUGIN,
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+    out = json.loads(run.stdout)
+    assert "hookSpecificOutput" not in out
+    text = out["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert "`/implement 13`" in text and "- `close-spec` (u):" in text
+    assert "SKILL.md" in text and "Skill tool" not in text and "$zae:" not in text
+    assert str(ours) in text
+    assert "gopls" not in text and "/plugin install" not in text
+    assert "git-cliff" in text
+
+
+def test_antigravity_detected_from_stdin_without_flag(repo):
+    payload = {
+        "conversationId": "conv-456",
+        "workspacePaths": [str(repo)],
+        "cwd": str(repo),
+        "hookEventName": "SessionStart",
+    }
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
+    env["PLUGIN_ROOT"] = str(PLUGIN)
+    run = subprocess.run(
+        [sys.executable, str(HOOK)],
+        cwd=PLUGIN,
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+    out = json.loads(run.stdout)
+    text = out["injectSteps"][0]["systemMessage"]["systemMessage"]
+    assert "- `what-now`:" in text and "$zae:" not in text
+
+
+def test_antigravity_non_git_workspace_does_not_pick_up_plugin_repo(tmp_path):
+    payload = {
+        "conversationId": "conv-789",
+        "workspacePaths": [str(tmp_path)],
+        "cwd": str(tmp_path),
+        "hookEventName": "SessionStart",
+    }
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PLUGIN_ROOT"}
+    env["PLUGIN_ROOT"] = str(PLUGIN)
+    run = subprocess.run(
+        [sys.executable, str(HOOK), "--host", "antigravity"],
+        cwd=PLUGIN,
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+    text = json.loads(run.stdout)["injectSteps"][0]["systemMessage"]["systemMessage"]
+    refs = text.split("## Agent skills (zae)", 1)[1]
+    paths = paths_in(refs)
+    assert [p.parent for p in paths] == [PLUGIN / "references"] * 4
+    assert "## Tools missing here" not in text

@@ -13,7 +13,7 @@
       "name": "zstd",
       "source": "./plugins/zstd",
       "description": "Organization-wide development standards and conventions",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": ["conventions", "standards", "commits", "github"],
       "category": "development"
     },
@@ -21,7 +21,7 @@
       "name": "cspy",
       "source": "./plugins/cspy",
       "description": "Architecture patterns from Cosmic Python (cosmicpython.com): scaffolding and auditing for domain-driven design. Based on 'Architecture Patterns with Python' by Harry Percival and Bob Gregory.",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "keywords": ["architecture", "ddd", "patterns", "python", "cosmic-python", "repository-pattern", "unit-of-work", "cqrs"],
       "category": "development",
       "license": "CC-BY-NC-ND-3.0"
@@ -30,7 +30,7 @@
       "name": "dynamodb",
       "source": "./plugins/dynamodb",
       "description": "DynamoDB advanced design patterns expertise based on Rick Houlihan's AWS re:Invent talks",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "keywords": ["dynamodb", "nosql", "aws", "data-modeling", "single-table-design"],
       "category": "development"
     },
@@ -38,7 +38,7 @@
       "name": "vidref",
       "source": "./plugins/vidref",
       "description": "Extract transcripts and screenshots from videos for Claude Skill reference material",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "keywords": ["video", "transcript", "screenshots", "yt-dlp", "reference-material"],
       "category": "utilities"
     },
@@ -46,7 +46,7 @@
       "name": "zae",
       "source": "./plugins/zae",
       "description": "A skill stack from idea to merged pull request: Matt Pocock's skills, tstack's pull request shepherding and our own, pinned to upstream and changed one at a time",
-      "version": "0.38.1",
+      "version": "0.39.0",
       "keywords": ["workflow", "wayfinder", "github", "skills", "vendored"],
       "category": "productivity"
     },
@@ -54,7 +54,7 @@
       "name": "antt",
       "source": "./plugins/antt",
       "description": "Write and check AnTT proofs: the skill from Anthropic's Rattle repository, a language server for .antt files, and the antt checker fetched from npm on first use",
-      "version": "0.1.2",
+      "version": "0.2.0",
       "keywords": ["antt", "proofs", "type-theory", "lsp", "vendored"],
       "category": "development"
     }

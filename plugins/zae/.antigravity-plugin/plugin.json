@@ -1,0 +1,14 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "zae",
+  "displayName": "zae",
+  "version": "0.39.0",
+  "description": "A skill stack from idea to merged pull request: Matt Pocock's skills, tstack's pull request shepherding and our own, pinned to upstream and changed one at a time",
+  "author": {
+    "name": "ZeroAE",
+    "url": "https://github.com/zeroae"
+  },
+  "repository": "https://github.com/zeroae/skills",
+  "license": "MIT",
+  "keywords": ["workflow", "wayfinder", "github", "skills", "writing", "vendored"]
+}

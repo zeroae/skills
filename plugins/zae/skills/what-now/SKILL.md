@@ -7,7 +7,7 @@ description: "Map of zae's skills, from idea to a closed spec: which one to call
 
 A map for orientation. Find the situation below, name the skill, and say how it starts. Before you say what a skill does, or that a step of it can be skipped, read its `SKILL.md`: the lines here are summaries.
 
-A skill is named `zae:<name>`. **(u)** marks a skill only the user can start. Tell the user how to start it on the current host and include the argument. For ticket 13, show `$zae:implement 13` in Codex or `/zae:implement 13` in Claude Code.
+A skill is named `zae:<name>` (or `<name>` in Antigravity). **(u)** marks a skill only the user can start. Tell the user how to start it on the current host and include the argument. For ticket 13, show `$zae:implement 13` in Codex, `/zae:implement 13` in Claude Code, or `/implement 13` in Antigravity.
 
 Work lives in the issue tracker: an **effort** is a milestone, a **spec** is an issue in it, and a spec's **tickets** are its sub-issues, with blocking links between them. The SessionStart context names the files that describe the tracker and the conventions.
 

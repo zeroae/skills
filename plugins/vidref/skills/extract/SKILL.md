@@ -43,9 +43,9 @@ output/
 
 When asked to extract reference material from a video:
 
-1. **Run the extraction:**
+1. **Run the extraction** (the script sits two levels up from this skill's folder, or use `vidref` if installed on `PATH`):
    ```bash
-   ${CLAUDE_PLUGIN_ROOT}/scripts/vidref "VIDEO_URL" output_directory
+   ../../scripts/vidref "VIDEO_URL" output_directory
    ```
 
 2. **Review the output:**

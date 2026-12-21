@@ -10,6 +10,12 @@ Claude Code:
 /plugin install antt --marketplace zeroae/skills
 ```
 
+Antigravity:
+
+```bash
+agy plugin install https://github.com/zeroae/skills/tree/main/plugins/antt
+```
+
 Codex CLI:
 
 ```bash
@@ -17,7 +23,7 @@ codex plugin marketplace add zeroae/skills
 codex plugin add antt@zeroae
 ```
 
-Try `/antt:antt` (Claude Code) or `$antt:antt` (Codex) in a folder where you want a proof.
+Try `/antt:antt` (Claude Code), `$antt:antt` (Codex), or `/antt` (Antigravity) in a folder where you want a proof.
 
 ## Skill
 
