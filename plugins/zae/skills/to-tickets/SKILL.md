@@ -83,6 +83,8 @@ Do NOT close or modify any parent issue.
 
 # <NN>: <Ticket title>
 
+**Source:** the spec, and this session when the host gives a link to it (a T3 thread link), so whoever builds the ticket can read where its facts came from.
+
 **What to build:** the end-to-end behaviour this ticket makes work, from the user's perspective, not a layer-by-layer implementation list.
 
 **Changes:** the existing modules it changes, or the module it adds and why no existing one fits.
@@ -99,6 +101,8 @@ Do NOT close or modify any parent issue.
 </local-ticket-template>
 
 <issue-template>
+
+Source: the spec's reference, and this session when the host gives a link to it (a T3 thread link), so whoever builds the ticket can read where its facts came from.
 
 ## Parent (optional)
 
