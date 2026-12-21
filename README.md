@@ -17,20 +17,11 @@ A collection of Claude Code plugins for ZeroAE development standards and workflo
 
 ## Installation
 
-For Antigravity, install any plugin directly from GitHub or a local checkout:
+For Antigravity (`zae` and `antt`), install directly from GitHub or a local checkout:
 
 ```bash
-agy plugin install https://github.com/zeroae/skills/tree/main/plugins/{plugin-name}
-```
-
-Or register all plugins from a local checkout in `~/.gemini/config/plugins.json` (or `.agents/plugins.json`):
-
-```json
-{
-  "entries": [
-    { "path": "/path/to/skills/plugins" }
-  ]
-}
+agy plugin install https://github.com/zeroae/skills/tree/main/plugins/zae
+agy plugin install https://github.com/zeroae/skills/tree/main/plugins/antt
 ```
 
 For Codex CLI, see [zae’s setup instructions](plugins/zae/README.md#codex-cli).
@@ -52,7 +43,7 @@ plugin-name/
 ├── .claude-plugin/
 │   └── plugin.json      # Claude Code manifest (required)
 ├── .antigravity-plugin/
-│   └── plugin.json      # Antigravity manifest (required)
+│   └── plugin.json      # Antigravity manifest (optional)
 ├── skills/              # Skill definitions (optional)
 ├── agents/              # Agent definitions (optional)
 ├── commands/            # Slash commands (optional)
@@ -68,7 +59,7 @@ plugin-name/
 To add a new plugin:
 
 1. Create plugin directory under `plugins/`
-2. Add `.claude-plugin/plugin.json` and `.antigravity-plugin/plugin.json` manifests
+2. Add `.claude-plugin/plugin.json` manifest (and `.antigravity-plugin/plugin.json` for Antigravity)
 3. Run `./scripts/validate-plugins.sh` to validate
 4. Submit a pull request
 

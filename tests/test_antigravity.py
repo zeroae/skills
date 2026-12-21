@@ -1,4 +1,4 @@
-"""Check Antigravity plugin manifests, validation, installation, and hooks."""
+"""Check Antigravity plugin manifests, validation, installation, and hooks for zae and antt."""
 from __future__ import annotations
 
 import json
@@ -13,14 +13,15 @@ import pytest
 from conftest import REPO, git
 
 PLUGINS_DIR = REPO / "plugins"
+ANTIGRAVITY_PLUGINS = ("zae", "antt")
 KNOWN_MULTI_TOOL_WARNINGS = {"hooks/hooks.json"}
 
 
 def plugin_dirs() -> list[Path]:
-    return sorted(p for p in PLUGINS_DIR.iterdir() if p.is_dir())
+    return [PLUGINS_DIR / name for name in ANTIGRAVITY_PLUGINS]
 
 
-def test_every_plugin_has_matching_antigravity_manifest():
+def test_zae_and_antt_have_matching_antigravity_manifests():
     marketplace = {
         p["name"]: p
         for p in json.loads((REPO / ".claude-plugin" / "marketplace.json").read_text())["plugins"]
@@ -35,6 +36,15 @@ def test_every_plugin_has_matching_antigravity_manifest():
         for field in ("name", "version", "description"):
             assert agy_manifest.get(field) == claude_manifest.get(field), f"{plugin.name}: {field} mismatch"
         assert agy_manifest["version"] == marketplace[plugin.name]["version"]
+
+
+def test_zae_and_antt_have_no_skill_name_collisions():
+    seen: dict[str, str] = {}
+    for plugin in plugin_dirs():
+        for skill in (plugin / "skills").glob("*/SKILL.md"):
+            name = skill.parent.name
+            assert name not in seen, f"skill `{name}` collides between {seen[name]} and {plugin.name}"
+            seen[name] = plugin.name
 
 
 def test_zae_root_hooks_json_executes_from_plugin_root(tmp_path: Path):
@@ -77,7 +87,7 @@ def test_zae_root_hooks_json_executes_from_plugin_root(tmp_path: Path):
 
 
 @pytest.mark.skipif(not shutil.which("agy"), reason="requires the Antigravity CLI")
-def test_agy_validates_every_plugin():
+def test_agy_validates_zae_and_antt():
     for plugin in plugin_dirs():
         run = subprocess.run(
             ["agy", "plugin", "validate", "--json", str(plugin)],
@@ -97,7 +107,7 @@ def test_agy_validates_every_plugin():
 
 
 @pytest.mark.skipif(not shutil.which("agy"), reason="requires the Antigravity CLI")
-def test_agy_installs_all_plugins_natively(tmp_path: Path):
+def test_agy_installs_zae_and_antt_natively(tmp_path: Path):
     fake_home = tmp_path / "home"
     fake_home.mkdir()
     env = {**os.environ, "HOME": str(fake_home)}
@@ -117,7 +127,7 @@ def test_agy_installs_all_plugins_natively(tmp_path: Path):
         subprocess.check_output(["agy", "plugin", "list", "--json"], cwd=tmp_path, env=env, text=True, timeout=30)
     )
     by_name = {item["name"]: item for item in listed}
-    assert set(by_name) == {p.name for p in plugin_dirs()}
+    assert set(by_name) == set(ANTIGRAVITY_PLUGINS)
 
     for plugin in plugin_dirs():
         entry = by_name[plugin.name]
@@ -127,5 +137,3 @@ def test_agy_installs_all_plugins_natively(tmp_path: Path):
         assert sorted(entry.get("skills", [])) == expected_skills
 
     assert by_name["zae"].get("hooks") == ["zae-session-start"]
-    assert by_name["cspy"].get("agents") == ["architecture-auditor"]
-    assert by_name["dynamodb"].get("agents") == ["auditor"]

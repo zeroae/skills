@@ -1,6 +1,6 @@
 {
   "name": "dynamodb",
-  "version": "0.2.0",
+  "version": "0.1.0",
   "description": "DynamoDB advanced design patterns expertise based on Rick Houlihan's AWS re:Invent talks",
   "author": {
     "name": "ZeroAE",

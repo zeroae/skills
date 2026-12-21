@@ -35,7 +35,7 @@ The fork starts a project with `antt init`, finds the library and the docs with 
 
 ## The `antt` command
 
-[`bin/antt`](bin/antt) runs the `antt` that is installed on the machine. If there is none, it runs the npm package through `npx`, which fetches it on first use (about 25 MB). Claude Code puts a plugin's `bin/` on its shell's `PATH`, so the agent calls `antt` as a bare command. On Codex the skill has the agent write `npx -y @zeroae/antt` where the shell has no `antt`.
+[`bin/antt`](bin/antt) runs the `antt` that is installed on the machine. If there is none, it runs the npm package through `npx`, which fetches it on first use (about 25 MB). Claude Code puts a plugin's `bin/` on its shell's `PATH`, so the agent calls `antt` as a bare command. On Codex and Antigravity, the skill has the agent write `npx -y @zeroae/antt` where the shell has no `antt`.
 
 For your own shell and for faster starts: `npm install -g @zeroae/antt`.
 

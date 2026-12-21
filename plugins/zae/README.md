@@ -15,7 +15,7 @@ Call a skill as `$zae:<name>` in Codex, `/zae:<name>` in Claude Code, or `/<name
 agy plugin install https://github.com/zeroae/skills/tree/main/plugins/zae
 ```
 
-For a local checkout, pass `./plugins/zae` (or add `{"entries": [{"path": "/path/to/skills/plugins"}]}` to `~/.gemini/config/plugins.json`). Try `/what-now`.
+For a local checkout, pass `./plugins/zae` (or add `{"entries": [{"path": "/path/to/skills/plugins", "include_only": ["zae", "antt"]}]}` to `~/.gemini/config/plugins.json`). Try `/what-now`.
 
 ### Codex CLI
 

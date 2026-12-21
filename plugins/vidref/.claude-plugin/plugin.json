@@ -1,6 +1,6 @@
 {
   "name": "vidref",
-  "version": "0.2.0",
+  "version": "0.1.0",
   "description": "Extract transcripts and screenshots from videos for Claude Skill reference material",
   "author": {
     "name": "ZeroAE",
