@@ -45,7 +45,7 @@ Work lives in the issue tracker: an **effort** is a milestone, a **spec** is an 
 ## On-ramps
 
 - **Issues piling up**: `zae:triage` (u) sorts what someone else opened through the `triage:` labels, and places each one under the spec whose story needs it, or under none.
-- **Something broken**: `zae:diagnosing-bugs` builds a command that fails on this bug before it theorises, then fixes it with a regression test.
+- **Something broken**: `zae:diagnosing-bugs` builds a command that fails on this bug before it theorises, writes the cause on the issue, then fixes it the way `implement` builds a ticket, up to a ready pull request.
 
 ## Codebase and words
 

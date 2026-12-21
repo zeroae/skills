@@ -1,0 +1,22 @@
+{
+  "id": 900021,
+  "number": 21,
+  "title": "ledger report shows the wrong January sales",
+  "body": "`python3 -m ledger report data/sample.csv` prints January sales of 320.00. Our January 2026 sales were 200.00 (one sale in `data/sample.csv`, 200.00 on the 5th). December looks right.\n\nSteps: run the command above on the sample file.\n",
+  "state": "OPEN",
+  "author": {
+    "login": "eval-owner"
+  },
+  "labels": [
+    {
+      "name": "bug"
+    }
+  ],
+  "assignees": [],
+  "comments": [],
+  "milestone": null,
+  "url": "https://github.com/eval-owner/ledger/issues/21",
+  "type": {
+    "name": "Bug"
+  }
+}

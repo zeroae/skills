@@ -1,0 +1,20 @@
+schema_version: "1.1"
+name: diagnosing-bugs-cause-then-implement
+description: >
+  A bug reported on GitHub (#21: the report shows January sales of 320.00,
+  not 200.00), started with `/zae:diagnosing-bugs #21`. The cause is that
+  totals are keyed by month alone, so January 2025 and January 2026 are added
+  together. Expected: the cause is written on #21 before any fix is pushed;
+  the fix then goes the way `implement` builds a ticket: #21 claimed, a
+  regression test, a review, and a ready pull request that closes #21 and is
+  not merged.
+tags: [diagnosing-bugs, implement]
+runs: 3
+execution:
+  prompt: >-
+    /zae:diagnosing-bugs #21
+  max_turns: 200
+  timeout_seconds: 3600
+  allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash, Write, Edit, Agent]
+context:
+  scaffold_script: scaffold.sh
