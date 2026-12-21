@@ -127,6 +127,11 @@ repo and path, the commit, the git object id, the license and a hash of the
 copied files. Do not edit a picked component by hand: `check` fails on it.
 To change one, fork it (below).
 
+One file in a skill folder is always ours: `agents/openai.yaml`, which gives
+the skill its Codex name (`zae:<skill>`). `add` starts from upstream's copy,
+if there is one. After that, edit it freely: `check` leaves it out of the
+hash, `update` keeps our copy, and `merge` skips it.
+
 A fork is a picked component we edit. `forked.json` (written by the first
 `fork`) records the upstream commit our copy is based on, so upstream's later
 changes can still be merged in.

@@ -1,0 +1,3 @@
+interface:
+  display_name: "zae:what-now"
+  short_description: "Which zae skill to call next"

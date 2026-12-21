@@ -8,7 +8,7 @@
       "license": "MIT",
       "license_file": "licenses/mattpocock__skills.txt",
       "vendored_on": "2026-12-12",
-      "content_sha256": "1e8be2fd241cde8daed7f52afc85e8c0fe54e8d6bfd0871adb06c0df262dd049",
+      "content_sha256": "fe05b9630da9288f8a37972d59839f3e899aa00ce831230f2bc916b26b8e0b9b",
       "needs_review": []
     },
     "skills/council": {
@@ -30,7 +30,7 @@
       "license": "MIT",
       "license_file": "licenses/t3dotgg__tstack.txt",
       "vendored_on": "2026-12-12",
-      "content_sha256": "8562ce7ea824d1d26de5fc5e7ef603c47f799a001cecb76c4a69fa2e6458a523",
+      "content_sha256": "a919fa75b1939c78be1275affc65a83714441d9a8b374bf37b17efee02ffa721",
       "needs_review": []
     },
     "skills/research": {
@@ -41,7 +41,7 @@
       "license": "MIT",
       "license_file": "licenses/mattpocock__skills.txt",
       "vendored_on": "2026-12-12",
-      "content_sha256": "696606faa085e6a66bac3b5205c8855c12e2b2f98ebb17f5ab88a6c6398ad82f",
+      "content_sha256": "bbc4638c04343b2ad8bc67b79801b83ddbf53eba29e5a5dedba8facb29afb79b",
       "needs_review": []
     },
     "skills/unslop": {
@@ -63,7 +63,7 @@
       "license": "MIT",
       "license_file": "licenses/mattpocock__skills.txt",
       "vendored_on": "2026-12-12",
-      "content_sha256": "f417d46258d349ed802c07ffd0253e716c0eb403561c93c22988538a216427ab",
+      "content_sha256": "5ff03ee40b5b26849be4876a530ac724ee95c3f962be5808cac256c6b2cb3c01",
       "needs_review": []
     },
     "skills/wizard": {
@@ -74,7 +74,7 @@
       "license": "MIT",
       "license_file": "licenses/mattpocock__skills.txt",
       "vendored_on": "2026-12-12",
-      "content_sha256": "051dee99759a5202d6325f9e0c03ac0667c70e54d966396b035f0395ccdb48f8",
+      "content_sha256": "5a686c9ffa93738ba4c3662cf955fc9455284f564e789056b5e1da7974e9c96d",
       "needs_review": []
     }
   }

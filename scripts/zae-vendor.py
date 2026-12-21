@@ -7,6 +7,8 @@ plugins/<plugin>/vendored.json records where each came from and a hash of what w
 A pinned component we change becomes a fork: plugins/<plugin>/forked.json records
 the upstream commit it started from, and we edit it freely. Anything under
 plugins/<plugin>/ that neither file lists is our own and this script leaves it alone.
+Inside a skill folder, agents/openai.yaml (how Codex names the skill) is ours even
+when the rest is pinned: update and merge keep our copy, and the hash leaves it out.
 
   --plugin <name>  the plugin to work on, before the command (default: zae)
 
@@ -56,6 +58,10 @@ GITHUB_REPO = "zeroae/skills"
 KINDS = {"skills": "dir", "agents": "file", "commands": "file", "output-styles": "file"}
 # Upstream files a component does not need, at any depth.
 SKIP = {".git", "node_modules", ".github", ".DS_Store"}
+# Files in a skill folder that are ours, not upstream's: how a host names the skill.
+# `add` takes upstream's copy, if any, as a start; after that, update and merge keep ours
+# and the content hash leaves them out, so we may edit them in a pinned component.
+OURS = ("agents/openai.yaml",)
 # Frontmatter keys that change what Claude may run or reach: review them on every update.
 REVIEW_KEYS = ("hooks", "allowed-tools", "tools", "mcpServers", "permissionMode", "model")
 LICENSE_NAMES = ("LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING")
@@ -162,6 +168,8 @@ def content_hash(target: Path) -> str:
     base = target.parent if target.is_file() else target
     for path in files_of(target):
         rel = path.relative_to(base).as_posix()
+        if target.is_dir() and rel in OURS:
+            continue
         mode = b"x" if path.stat().st_mode & 0o111 else b"-"
         h.update(rel.encode() + b"\0" + mode)
         h.update(hashlib.sha256(path.read_bytes()).digest())
@@ -286,6 +294,7 @@ def vendor(dest: str, rec: dict, ref: str | None, *, allow_unlicensed: bool = Fa
             die(f"{rec['upstream']} has no LICENSE near {rec['path']}; without one you may not copy it. "
                 "Pass --allow-unlicensed only if you have permission")
         before = needs_review(target) if target.exists() else []
+        kept = {rel: (target / rel).read_bytes() for rel in OURS if target.is_dir() and (target / rel).is_file()}
         if target.is_dir():
             shutil.rmtree(target)
         elif target.exists():
@@ -293,6 +302,9 @@ def vendor(dest: str, rec: dict, ref: str | None, *, allow_unlicensed: bool = Fa
         target.parent.mkdir(parents=True, exist_ok=True)
         if source.is_dir():
             shutil.copytree(source, target, ignore=lambda _, names: {n for n in names if n in SKIP})
+            for rel, data in kept.items():
+                (target / rel).parent.mkdir(parents=True, exist_ok=True)
+                (target / rel).write_bytes(data)
         else:
             shutil.copy2(source, target)
         license_file = notice_file = ""
@@ -472,6 +484,9 @@ def merge(dest: str) -> int:
         for upath in changed:
             rel = Path(upath).relative_to(rec["path"]) if upath != rec["path"] else Path()
             ours = PLUGIN / dest / rel
+            if rel.as_posix() in OURS:
+                print(f"  {'ours':8} {dest}/{rel.as_posix()}")
+                continue
             outcome = merge_file(ours, show(clone, rec["ref"], upath), show(clone, "FETCH_HEAD", upath))
             if outcome in ("added", "merged") and git("ls-tree", "FETCH_HEAD", upath, cwd=clone).startswith("100755"):
                 ours.chmod(ours.stat().st_mode | 0o111)

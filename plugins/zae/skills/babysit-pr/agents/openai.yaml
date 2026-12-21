@@ -1,0 +1,3 @@
+interface:
+  display_name: "zae:babysit-pr"
+  short_description: "Watch a pull request through CI and review"
