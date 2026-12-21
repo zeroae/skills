@@ -2,17 +2,23 @@
 
 ## Live evals
 
-Live evals are the eval cases under `plugins/zae/evals/` (run with `claude plugin eval` or by hand with `claude -p`) and the host evals `plugins/zae/evals/codex.py` and `plugins/zae/evals/antigravity.py`. Each runs real sessions on the owner's accounts.
+Live evals are the eval cases under `plugins/zae/evals/` (run with `claude plugin eval`) and the host evals `plugins/zae/evals/codex.py` and `plugins/zae/evals/antigravity.py`. Each runs real sessions on the owner's accounts.
 
-Before a batch of runs, lift AppArmor's limit on unprivileged user namespaces, which keeps the `bwrap` sandbox of `claude plugin eval` from starting on Ubuntu 24.04. Set it back after the last run:
+Run `claude plugin eval` in a clean environment. Started from inside a Claude Code session, it inherits that session's `CLAUDE_CODE_*` variables, and every Bash command in the eval then exits 1 on a read-only `cwd-*` file:
 
 ```bash
-sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0   # before the runs
-sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=1   # after the last run
+env -i HOME="$HOME" USER="$USER" LANG=C.UTF-8 PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
+  CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" \
+  claude plugin eval plugins/zae --case <case> --runs 1 --scaffold --allow-tools Bash \
+  --trust-plugin --no-publish --json <out>/r.json --output-dir <out>
 ```
 
-That alone was not enough on 2026-12-12: AppArmor's `unpriv_bwrap` profile still applies to `/usr/bin/bwrap`, and `claude plugin eval` ran only with a copy of `bwrap` outside `/usr/bin`, after which its commands still exited 1 on a read-only cwd file. Until that is solved, run the `claude plugin eval` cases by hand with `claude -p`.
+Do not set `TMPDIR` for it: a long temp path breaks the sandbox's socat bridge sockets.
 
-`sudo` needs the owner's password: ask for it once, when the batch starts. If the owner declines, run what does not need it (`claude -p` by hand, `antigravity.py`) and say which runs were skipped.
+A case that grants Bash runs in Claude Code's OS sandbox, and there is no flag to turn it off. The machine needs:
 
-`codex.py` does not depend on that limit: Codex's own sandbox (`codex sandbox -- <command>`) runs with it on. Yet inside `codex exec --sandbox read-only`, Codex sometimes answers "Command denied by sandbox", even for `pwd`, and the same case passes on another run (seen with Codex 0.179, cause unknown). Run `codex.py` against `main` too, so a denied case is not read as a failure of the change.
+- `socat` and `bwrap`.
+- On Ubuntu 24.04, an AppArmor profile that lets `/usr/bin/bwrap` create user namespaces (`profile bwrap /usr/bin/bwrap flags=(unconfined) { userns, }` in `/etc/apparmor.d/bwrap`), with Ubuntu's `bwrap-userns-restrict` profile disabled. Without them, Bash fails with `apply-seccomp: write /proc/self/setgroups ... Permission denied`.
+- No `credential_process` in `~/.aws/credentials` or `~/.aws/config`. The eval refuses to grant Bash while one is there.
+
+`codex.py` runs under Codex's own sandbox. Inside `codex exec --sandbox read-only`, Codex sometimes answers "Command denied by sandbox", even for `pwd`, and the same case passes on another run (seen with Codex 0.179, cause unknown). Run `codex.py` against `main` too, so a denied case is not read as a failure of the change.
