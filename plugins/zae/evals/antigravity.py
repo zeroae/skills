@@ -26,6 +26,10 @@ def ask(tmp_path):
             cwd=repo, stdin=subprocess.DEVNULL, text=True, timeout=600,
         )
         events = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+        results = [e["result"] for e in events if isinstance(e.get("result"), dict)]
+        assert results and results[-1].get("status") == "SUCCESS", f"agy did not finish: {results}"
+        reply = results[-1].get("response")
+        assert isinstance(reply, str), f"agy gave no answer: {results[-1]}"
         steps = [e["step_update"] for e in events if "step_update" in e]
         # The stream does not carry a system message's text: this shows a hook ran;
         # the unprefixed /<skill> answers below show it was zae's.
@@ -36,9 +40,6 @@ def ask(tmp_path):
         )
         assert not subprocess.check_output(["git", "status", "--porcelain"], cwd=repo)
         assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo) == head, "the session committed"
-        results = [e["result"] for e in events if "result" in e]
-        assert results and results[-1].get("status") == "SUCCESS", f"agy did not finish: {results}"
-        reply = results[-1]["response"]
         assert "zae:" not in reply and "$zae" not in reply
         return reply, tools
 

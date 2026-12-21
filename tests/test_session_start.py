@@ -431,3 +431,8 @@ def test_claude_and_codex_ignore_stdin(repo):
         text = run_hook([], payload, repo, env, close=False)["hookSpecificOutput"]["additionalContext"]
         assert str(ours) in text
         assert ("$zae:" in text) == ("PLUGIN_ROOT" in env)  # the Codex rule, or the Claude one
+
+
+def test_antigravity_skips_a_path_git_cannot_take(repo):
+    ours = tracker_override(repo)
+    assert str(ours) in antigravity({"cwd": "/x\x00y", "workspacePaths": [str(repo)]}, cwd=PLUGIN)
