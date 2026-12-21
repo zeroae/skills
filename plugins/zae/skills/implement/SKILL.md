@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Implement the work described by the user in the spec or tickets.
 
-If the user passes a ticket reference, fetch it (and its spec, if any) from the issue tracker and state its title before starting. If the reference is ambiguous, ask.
+If the user passes a ticket reference, fetch it (and its spec, if any) from the issue tracker and state its title before starting. When the ticket or its spec has a `Source:` line, read what it names before writing code: the ticket summarises that work, and a summary can drop what matters. If the reference is ambiguous, ask.
 
 Claim the ticket before any work: assign it to whoever drives the work (you, as the tracker doc's assign operation does it). If someone else is already assigned, the ticket is taken: stop and tell the user.
 
@@ -26,7 +26,7 @@ Building a ticket turns up work it did not plan: a bug next to the code you touc
 
 - **Widen: a story needs it, and it is part of this ticket's work.** Build it here, the same way as the rest. Add it to the ticket as a new acceptance criterion, ticked once built. Comment on the spec: the criterion, the story it serves, and the ticket it was added to.
 - **New ticket: a story needs it, but it is a piece of work of its own.** Open a ticket for it under the spec, unassigned, with its acceptance criteria, and comment on the spec the same way. Do not build it here; it gets its own run.
-- **New issue: no story needs it.** Open an issue for it, unassigned: what you saw, where, and why it matters, with a link to this ticket. It does not go under the spec. Do not build it here. Carry on. A bug that looks like a one-shot fix (one right answer in the docs or a test, a few lines, a test can prove it, in a file this change already touches or calls, and output or an interface changes only to match those docs or that test), or a minor one (people see it and lose nothing by it), gets no issue yet: hold it for the review at the end, which fixes it, opens the issue or lists it.
+- **New issue: no story needs it.** Open an issue for it, unassigned: what you saw, where, and why it matters, with a `Source:` line naming this ticket. It does not go under the spec. Do not build it here. Carry on. A bug that looks like a one-shot fix (one right answer in the docs or a test, a few lines, a test can prove it, in a file this change already touches or calls, and output or an interface changes only to match those docs or that test), or a minor one (people see it and lose nothing by it), gets no issue yet: hold it for the review at the end, which fixes it, opens the issue or lists it.
 - **Ask: a story cannot be met as written, or meeting it needs a decision the spec did not make.** Stop before writing code for that story. Ask the user one question: what you found, the options, and the one you recommend, with the reason. Build nothing that depends on the answer until they reply, then comment the decision on the spec.
 
 The first three need nobody's answer. Do not ask about them, and do not leave one as a remark in your report.

@@ -59,6 +59,8 @@ Check with the user, in one question, that the seams and the cut match their exp
 
 <spec-template>
 
+Source: the wayfinder map, or the issues, pull requests and documents the destination came from, and this session when the host gives a link to it (a T3 thread link). Name the work itself, not a summary of it, so whoever builds the spec can read what was decided.
+
 ## Delivers
 
 One or two sentences: what a user can do once this unit is merged that they could not before. Then "Builds on: <earlier units>", or "Builds on: nothing" for the first.
