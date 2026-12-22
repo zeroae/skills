@@ -1,16 +1,36 @@
 #!/bin/sh
-# antt, for the agent's shell and for the language server: the one installed on this
-# machine if there is one, else the npm package @zeroae/antt through npx, which fetches
-# it on first use. Claude Code puts this folder on the Bash tool's PATH.
+# antt, for the agent's shell and for the language server: a project's local
+# node_modules/.bin/antt if there is one, else the one installed on PATH, else the npm
+# package @zeroae/antt through npx, which fetches it on first use. Claude Code puts this
+# folder on the Bash tool's PATH.
+# Keep the start of line 2 ("# antt, for the agent's shell") unchanged: other copies of
+# this wrapper check it so two plugin versions on one PATH do not call each other for ever.
+is_wrapper() {
+  second=
+  { read -r _ && read -r second; } 2>/dev/null <"$1"
+  case $second in "# antt, for the agent's shell"*) return 0 ;; esac
+  return 1
+}
+
+dir=$(pwd -P)
+while [ -n "$dir" ]; do
+  case $dir in
+    /) bin=/node_modules/.bin/antt ;;
+    *) bin="$dir/node_modules/.bin/antt" ;;
+  esac
+  if [ -f "$bin" ] && [ -x "$bin" ] && ! is_wrapper "$bin"; then
+    exec "$bin" "$@"
+  fi
+  [ "$dir" = "/" ] && break
+  dir=${dir%/*}
+  [ -n "$dir" ] || dir=/
+done
+
 old_ifs=$IFS
 IFS=:
 for dir in $PATH; do
   [ -n "$dir" ] && [ -f "$dir/antt" ] && [ -x "$dir/antt" ] || continue
-  # Skip this file and every other copy of it (another version of the plugin), known by the
-  # second line: two copies would call each other for ever. Keep that line's start as it is.
-  second=
-  { read -r _ && read -r second; } 2>/dev/null <"$dir/antt"
-  case $second in "# antt, for the agent's shell"*) continue ;; esac
+  is_wrapper "$dir/antt" && continue
   IFS=$old_ifs
   exec "$dir/antt" "$@"
 done
