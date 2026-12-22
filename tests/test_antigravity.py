@@ -137,3 +137,4 @@ def test_agy_installs_zae_and_antt_natively(tmp_path: Path):
         assert sorted(entry.get("skills", [])) == expected_skills
 
     assert by_name["zae"].get("hooks") == ["zae-session-start"]
+    assert by_name["antt"].get("mcpServers") == ["antt"]

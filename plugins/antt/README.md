@@ -43,6 +43,8 @@ For your own shell and for faster starts: `npm install -g @zeroae/antt`.
 
 [`.lsp.json`](.lsp.json) starts `antt lsp --stdio` for `.antt` files in Claude Code: errors and each hole's goal after an edit, hover, go to definition.
 
+In Antigravity and Codex, [`mcp_config.json`](mcp_config.json) (referenced by [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json) and ignored by Claude Code) starts `npx -y @zeroae/antt mcp`, exposing `diagnostics`, `hover` and `definition` over stdio MCP with no extra setup.
+
 ## Requirements
 
 - Node.js, for `npx`, unless `antt` is installed another way.

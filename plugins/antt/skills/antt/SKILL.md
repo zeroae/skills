@@ -29,6 +29,8 @@ antt nf src/Foo.antt NAME               # evaluate a definition
 antt fmt src/Foo.antt                   # format, sort imports
 ```
 
+Where the `antt` MCP server is available, `diagnostics`, `hover` and `definition` give errors, hole goals, types and definitions directly (with 1-based lines and either `column` or `name`). Finish with `antt check src`.
+
 1. Write the signature and `f x y = ?goal`, with the binders on the left. Check, and read the context and the line after `⊢`.
 2. Fill in from the outside, leaving named holes. `{! e !}` tries `e` at a goal; `rw e ?` and `simp L ?` show what is left.
 3. Read the first sentence of a refusal: it mostly says what to write, such as a `use` line, an `unfolding` line or a missing clause.

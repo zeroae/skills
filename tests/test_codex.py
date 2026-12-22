@@ -48,3 +48,22 @@ def test_codex_installs_antt_and_offers_its_skill(tmp_path):
     installed = json.loads(codex("plugin", "add", "antt@zeroae", "--json"))
     assert (Path(installed["installedPath"]) / "skills/antt/SKILL.md").is_file()
     assert "antt:antt" in codex("debug", "prompt-input")
+
+
+@pytest.mark.skipif(not shutil.which("codex"), reason="requires the Codex CLI")
+def test_codex_loads_antt_mcp_server(tmp_path):
+    home = tmp_path / "codex"
+    home.mkdir()
+
+    def codex(*args):
+        return subprocess.check_output(
+            ["codex", *args], cwd=tmp_path, env={**os.environ, "CODEX_HOME": str(home)}, text=True,
+        )
+
+    codex("plugin", "marketplace", "add", str(REPO))
+    codex("plugin", "add", "antt@zeroae")
+    servers = {m["name"]: m for m in json.loads(codex("mcp", "list", "--json"))}
+    assert "antt" in servers
+    assert servers["antt"]["enabled"] is True
+    assert servers["antt"]["transport"]["command"] == "npx"
+    assert servers["antt"]["transport"]["args"] == ["-y", "@zeroae/antt", "mcp"]
