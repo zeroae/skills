@@ -97,6 +97,33 @@ sys.exit(1 if bad else 0)
         fi
     fi
 
+    # Check 2c: Validate Codex manifest (if present)
+    codex_manifest="$plugin_dir/.codex-plugin/plugin.json"
+    if [[ -f "$codex_manifest" ]]; then
+        if mismatch=$(python3 -c '
+import json, sys
+c, x = (json.load(open(f)) for f in sys.argv[1:3])
+bad = [f"{k}: {c.get(k)!r} vs {x.get(k)!r}" for k in ("name", "version")
+       if not isinstance(c.get(k), str) or not c.get(k).strip() or c.get(k) != x.get(k)]
+print("; ".join(bad))
+sys.exit(1 if bad else 0)
+' "$manifest" "$codex_manifest" 2>&1); then
+            log_ok "Codex manifest matches Claude manifest"
+        else
+            log_error "Codex manifest does not match .claude-plugin/plugin.json: $mismatch"
+        fi
+    fi
+
+    # Check 2d: Validate Antigravity/Codex MCP config JSON (if present)
+    mcp_cfg="$plugin_dir/mcp_config.json"
+    if [[ -f "$mcp_cfg" ]]; then
+        if python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); assert isinstance(d.get("mcpServers"), dict)' "$mcp_cfg" 2>/dev/null; then
+            log_ok "MCP config JSON valid"
+        else
+            log_error "Invalid JSON in mcp_config.json"
+        fi
+    fi
+
     # Check 3: Plugin listed in marketplace.json
     if [[ -n "${MARKETPLACE_PLUGINS:-}" ]]; then
         if echo "$MARKETPLACE_PLUGINS" | grep -qw "$plugin_name"; then

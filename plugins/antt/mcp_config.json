@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "antt": {
+      "command": "npx",
+      "args": ["-y", "@zeroae/antt", "mcp"]
+    }
+  }
+}
