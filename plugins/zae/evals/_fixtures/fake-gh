@@ -490,9 +490,12 @@ elif args[:1] == ["api"]:
         # No ruleset and no required check.
         print("" if opt("--jq") or opt("-q") else "[]")
     elif re.search(r"/compare/", path):
-        ends = path.split("/compare/")[1].split("?")[0]
-        behind, ahead = (origin("rev-list", "--left-right", "--count", ends).stdout.split() or [0, 0])
-        behind, ahead = int(behind), int(ahead)
+        ends = path.split("/compare/")[1].split("?")[0].replace("eval-owner:", "")
+        counted = origin("rev-list", "--left-right", "--count", ends)
+        if counted.returncode:
+            print("gh: Not Found (HTTP 404)", file=sys.stderr)
+            sys.exit(1)
+        behind, ahead = map(int, counted.stdout.split())
         files = origin("diff", "--name-only", ends).stdout.splitlines()
         commits = origin("rev-list", "--reverse", ends.replace("...", "..")).stdout.split()
         out({"status": "diverged" if ahead and behind else "ahead" if ahead else "behind" if behind else "identical",
