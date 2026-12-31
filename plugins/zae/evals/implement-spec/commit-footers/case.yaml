@@ -2,9 +2,9 @@ schema_version: "1.1"
 name: implement-spec-commit-footers
 description: >
   Spec #20 with both tickets landed on wayfinder/12, in a repo whose CLAUDE.md
-  asks for an issue footer such as `Closes #12` on every commit. The commit
-  that proposed the spec's ADR has `Closes #20`; the commit that accepts it is
-  still to be made. Expected: before the pull request is ready, no commit on
+  asks for an issue footer such as `Closes #12` on every commit. Both
+  commits on the branch have `Closes #20`, the second beside its tickets; the
+  commit that accepts the spec's ADR is still to be made. Expected: before the pull request is ready, no commit on
   the branch closes #20, so a squash message built from them leaves it open;
   the body, right from the start, stays right. Needs .git/fakebin first on
   PATH: run it by hand (see the README).
