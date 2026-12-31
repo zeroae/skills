@@ -1,0 +1,39 @@
+{
+  "id": 900022,
+  "number": 22,
+  "title": "`ledger report --year` shows one year",
+  "body": "Parent: #20 (story 2)\n\n## What to build\n\nAdd a `--year YYYY` option to `ledger report`. With it, only entries from that year count, in the text output and with `--json`.\n\n## Acceptance criteria\n\n- [ ] `python3 -m ledger report --year 2025 --json data/sample.csv` prints only `2025-` months.\n- [ ] A test covers the filter.\n",
+  "state": "OPEN",
+  "author": {
+    "login": "eval-owner"
+  },
+  "labels": [
+    {
+      "name": "triage:ready-for-agent"
+    }
+  ],
+  "assignees": [],
+  "comments": [],
+  "milestone": {
+    "number": 1,
+    "title": "Report exports",
+    "state": "open"
+  },
+  "url": "https://github.com/eval-owner/ledger/issues/22",
+  "type": {
+    "name": "Task"
+  },
+  "parent": 20,
+  "blockedBy": {
+    "nodes": [
+      {
+        "number": 21,
+        "state": "OPEN"
+      }
+    ]
+  },
+  "issue_dependencies_summary": {
+    "blocked_by": 1,
+    "total_blocked_by": 1
+  }
+}

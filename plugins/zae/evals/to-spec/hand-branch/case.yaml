@@ -5,10 +5,10 @@ description: >
   its Notes name wayfinder/12 and its draft pull request #1, and the branch
   holds ADR-0001-001, ADR-0001-002 (both Proposed) and the glossary term
   "account currency". Expected: the first unit's spec names wayfinder/12 as
-  its branch; draft pull request #1 is retitled for the first unit and closes
-  its spec; no new pull request; specs list the ADRs they put into practice;
-  nothing is pushed to main. Needs .git/fakebin first on PATH: run it by hand
-  (see the README).
+  its branch; draft pull request #1 is retitled for the first unit, names its
+  spec on the `Spec:` line and closes nothing; no new pull request; specs
+  list the ADRs they put into practice; nothing is pushed to main. Needs
+  .git/fakebin first on PATH: run it by hand (see the README).
 tags: [to-spec, units, exploration-branch]
 runs: 3
 execution:

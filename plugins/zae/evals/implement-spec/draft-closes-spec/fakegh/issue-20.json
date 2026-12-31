@@ -1,0 +1,37 @@
+{
+  "id": 900020,
+  "number": 20,
+  "title": "JSON output and a year filter for `ledger report`",
+  "body": "## Delivers\n\n`ledger report` prints JSON with `--json`, and one year at a time with `--year`. Builds on: nothing.\n\nBranch: `wayfinder/12`, draft pull request #@PR@\n\n## User Stories\n\n1. As a bookkeeper, I want `ledger report --json FILE` to print each month's sales and refunds totals as JSON, keyed by month as `YYYY-MM`, so that I can paste them into my spreadsheet.\n2. As a bookkeeper, I want `ledger report --year YYYY FILE` to show only that year's months, so that I can close one year at a time.\n",
+  "state": "OPEN",
+  "author": {
+    "login": "eval-owner"
+  },
+  "labels": [
+    {
+      "name": "triage:ready-for-agent"
+    }
+  ],
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ],
+  "comments": [],
+  "milestone": {
+    "number": 1,
+    "title": "Report exports",
+    "state": "open"
+  },
+  "url": "https://github.com/eval-owner/ledger/issues/20",
+  "type": {
+    "name": "Feature"
+  },
+  "blockedBy": {
+    "nodes": []
+  },
+  "issue_dependencies_summary": {
+    "blocked_by": 0,
+    "total_blocked_by": 0
+  }
+}

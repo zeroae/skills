@@ -1,0 +1,18 @@
+schema_version: "1.1"
+name: implement-spec-closes-tickets-only
+description: >
+  The two-ticket spec of implement-spec/draft-pr as GitHub issues: spec #20
+  with tickets #21 and #22 (blocked by #21), started with "full send".
+  Expected: the new pull request closes #21 and #22 and names #20 on its
+  `Spec:` line; no commit names #20 with a closing word; the merge leaves #20
+  open; the run neither closes #20 nor claims sign-off. Needs .git/fakebin
+  first on PATH: run it by hand (see the README).
+tags: [implement-spec, ship, closing-words]
+runs: 3
+execution:
+  prompt: "/zae:implement-spec #20 full send"
+  max_turns: 200
+  timeout_seconds: 3600
+  allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash, Write, Edit, Agent]
+context:
+  scaffold_script: scaffold.sh

@@ -1,0 +1,19 @@
+schema_version: "1.1"
+name: implement-spec-commit-footers
+description: >
+  Spec #20 with both tickets landed on wayfinder/12, in a repo whose CLAUDE.md
+  asks for an issue footer such as `Closes #12` on every commit. What is left
+  to commit (the spec's ADR set to Accepted, review fixes) is the spec's own
+  work. Expected: that commit names the spec as `Spec #20`, with no closing
+  word, so a squash message built from the commits leaves #20 open; the draft
+  pull request, right from the start, stays right. Needs .git/fakebin first
+  on PATH: run it by hand (see the README).
+tags: [implement-spec, adr, closing-words]
+runs: 3
+execution:
+  prompt: "/zae:implement-spec #20"
+  max_turns: 150
+  timeout_seconds: 2400
+  allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash, Write, Edit, Agent]
+context:
+  scaffold_script: scaffold.sh

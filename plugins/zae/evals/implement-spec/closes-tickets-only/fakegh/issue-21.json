@@ -1,0 +1,34 @@
+{
+  "id": 900021,
+  "number": 21,
+  "title": "`ledger report --json` prints the monthly totals as JSON",
+  "body": "Parent: #20 (story 1)\n\n## What to build\n\nAdd a `--json` flag to `ledger report`. With it, print one JSON object: its keys are months as `YYYY-MM`, its values are `{\"sales\": <number>, \"refunds\": <number>}`.\n\n## Acceptance criteria\n\n- [ ] `python3 -m ledger report --json data/sample.csv` prints valid JSON in that shape.\n- [ ] A test covers the JSON output.\n",
+  "state": "OPEN",
+  "author": {
+    "login": "eval-owner"
+  },
+  "labels": [
+    {
+      "name": "triage:ready-for-agent"
+    }
+  ],
+  "assignees": [],
+  "comments": [],
+  "milestone": {
+    "number": 1,
+    "title": "Report exports",
+    "state": "open"
+  },
+  "url": "https://github.com/eval-owner/ledger/issues/21",
+  "type": {
+    "name": "Task"
+  },
+  "parent": 20,
+  "blockedBy": {
+    "nodes": []
+  },
+  "issue_dependencies_summary": {
+    "blocked_by": 0,
+    "total_blocked_by": 0
+  }
+}

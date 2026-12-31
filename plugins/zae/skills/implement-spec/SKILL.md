@@ -32,9 +32,10 @@ Communication to and from subagents should be sparse. Communicate primarily thro
    - reads any prototype branch the ticket or spec names before writing code, and builds the parts to keep as the prototype settled them (building one differently is a decision the spec did not make: it reports it, as the rule below says);
    - uses `zae:tdd` to build the ticket, testing at the public interface the ticket's acceptance criteria name without stopping to confirm the seams;
    - sorts any work the ticket did not plan by the rule below, and reports what it built and what issues it opened;
+   - names only its ticket with a closing word in a commit message, and the spec as `Spec #<n>` (see "What the merge closes");
    - merges the integration branch tip into its own branch before reporting done
 
-   Give each implementer the rule below, word for word, in its brief.
+   Give each implementer the rule on unplanned work below, word for word, in its brief.
 
 5. Once an **implementer subagent** completes, merge its work to the integration branch with a **merger subagent**. Then push the integration branch and open or update the draft pull request (below).
 
@@ -44,7 +45,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
    Then use `zae:review` on the integration branch. It fixes what it finds and reviews the fixes, round after round, without asking; each round's fixes go to one fresh **implementer subagent**.
 
-8. If a draft PR exists, push the review fixes, rewrite its body (keeping the closing references), comment the review's reports on it, and only then mark it ready for review. Then use `zae:babysit-pr` to take it through CI and review bots, and stop when it is ready for the user to merge; when the user said "full send", merge it then: `gh pr merge <n> --squash --match-head-commit <sha>`, or the method the repo documents, never with `--admin`. Otherwise, resolve each ticket the way the issue tracker closes work, and report the integration branch. End the PR body and your report with the **Also built**, **Also fixed** and **New issues** headings below.
+8. If a draft PR exists, push the review fixes, rewrite its body (its closing words as "What the merge closes" says), comment the review's reports on it, and only then mark it ready for review. Then use `zae:babysit-pr` to take it through CI and review bots, and stop when it is ready for the user to merge; when the user said "full send", merge it then: `gh pr merge <n> --squash --match-head-commit <sha>`, or the method the repo documents, never with `--admin`. "Full send" is permission to merge, and the owner's sign-off on the stories is still to come: leave the spec open, and say so in your report, with the command that checks its stories, `/zae:close-spec <spec>`. Without a draft PR, resolve each ticket the way the issue tracker closes work, and report the integration branch. End the PR body and your report with the **Also built**, **Also fixed** and **New issues** headings below.
 
 9. Clean up all **implementer subagent** worktrees.
 
@@ -52,11 +53,19 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 When the repo has a GitHub remote (`gh repo view` answers), the spec's progress shows as a draft pull request, whatever the issue tracker is:
 
-- **After the first ticket is merged** into the integration branch, push it. When the spec named its branch, the branch's draft pull request already exists: open no other, and give it the title and body described next, keeping its closing references. Otherwise open a draft pull request into the default branch, assigned to whoever drives the work (`gh pr create --draft --assignee @me`), and add its number to the spec's `Branch:` line. Its title names the spec; its body lists the spec's tickets as a checklist, with the merged one ticked, and closing references to the spec and tickets when they are GitHub issues. Request no reviewers.
+- **After the first ticket is merged** into the integration branch, push it. When the spec named its branch, the branch's draft pull request already exists: open no other, and give it the title and body described next. Otherwise open a draft pull request into the default branch, assigned to whoever drives the work (`gh pr create --draft --assignee @me`), and add its number to the spec's `Branch:` line. Its title names the spec; its body lists the spec's tickets as a checklist, with the merged one ticked, and says what the merge closes (below). Request no reviewers.
 - **After each later merge**, push the integration branch and tick that ticket in the body.
 - **Red checks do not stop the run.** CI runs on every push; keep building the frontier. The checks are looked at once every ticket is in (steps 7 and 8).
 
 Without a GitHub remote, there is no pull request: report the integration branch instead.
+
+## What the merge closes
+
+When the spec and tickets are GitHub issues, the merge closes every one that a **closing word** (`Closes`, `Fixes`, `Resolves`, in any form) stands in front of, in the pull request's title or body or in a commit message. It closes the tickets and leaves the spec open: `close-spec` closes the spec, once there is evidence for its stories and the owner signs off.
+
+- **The body** starts with `Closes #<ticket>`, one line for each of the spec's tickets, and names the spec under `## Tracking`, as `- Spec: #<n> <title>`.
+- **A draft that already closes the spec** (an earlier run wrote it, say) gets that reference replaced by the `Spec:` line, and keeps every ticket's. Check this each time you write the body, the final rewrite after the review included.
+- **Commit messages and the title** name the spec as `Spec #<n>`. Tell this to every subagent that commits: implementer, merger, and the one that accepts the ADRs.
 
 ## Work the tickets did not plan
 

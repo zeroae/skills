@@ -31,7 +31,10 @@ fi
 # A case with a `with-github` file gets a stand-in GitHub: an `origin` whose
 # github.com URL git rewrites to a local bare repo, and a fake `gh` in
 # .git/fakebin (put it first on PATH; see fake-gh). Pushes and gh calls go,
-# in order, to .git/github.log.
+# in order, to .git/github.log, and the messages of the commits each push leaves
+# on a branch off main to .git/commits.log. A pull request the case brings
+# (fakegh/pr-state.json) has a number of the workspace's own, as fake-gh gives
+# one it creates: @PR@ in the case's fakegh/ files stands for it.
 if [ -f "$case_dir/with-github" ]; then
   ws=$(pwd); bare="$ws/.git/origin.git"; log="$ws/.git/github.log"
   git init -q --bare "$bare"
@@ -40,6 +43,7 @@ if [ -f "$case_dir/with-github" ]; then
 while read -r old new ref; do
   echo "\$(date +%s.%N) push \$ref \${new:0:7}"
   git grep -H -m1 '^Status:' "\$new" -- docs/adr 2>/dev/null | sed 's/^[^:]*:/  | adr /'
+  [ "\$ref" = refs/heads/main ] || [ -z "\${new//0/}" ] || git log --format='%h %B' main.."\$new" >> "$ws/.git/commits.log"
 done >> "$log"
 HOOK
   chmod +x "$bare/hooks/post-receive"
@@ -47,7 +51,12 @@ HOOK
   git config "url.$bare.insteadOf" https://github.com/eval-owner/ledger.git
   git push -q origin main
   : > "$log"
+  : > .git/commits.log
   mkdir -p .git/fakebin .git/fakegh
   cp "$here/fake-gh" .git/fakebin/gh
   if [ -d "$case_dir/fakegh" ]; then cp -R "$case_dir/fakegh/." .git/fakegh/; fi
+  if [ -f .git/fakegh/pr-state.json ]; then
+    pr=$(python3 -c 'import sys, zlib; print(1 + zlib.crc32(sys.argv[1].encode()) % 9000)' "$ws/.git")
+    sed -i "s/@PR@/$pr/g" .git/fakegh/*.json
+  fi
 fi
