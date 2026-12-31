@@ -45,7 +45,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
    Then use `zae:review` on the integration branch. It fixes what it finds and reviews the fixes, round after round, without asking; each round's fixes go to one fresh **implementer subagent**.
 
-8. If a draft PR exists, push the review fixes, rewrite its body (its closing words as "What the merge closes" says), comment the review's reports on it, and only then mark it ready for review. Then use `zae:babysit-pr` to take it through CI and review bots, and stop when it is ready for the user to merge; when the user said "full send", merge it then: `gh pr merge <n> --squash --match-head-commit <sha>`, or the method the repo documents, never with `--admin`. "Full send" is permission to merge, and the owner's sign-off on the stories is still to come: leave the spec open, and say so in your report, with the command that checks its stories, `/zae:close-spec <spec>`. Without a draft PR, resolve each ticket the way the issue tracker closes work, and report the integration branch. End the PR body and your report with the **Also built**, **Also fixed** and **New issues** headings below.
+8. If a draft PR exists, read the messages of the branch's commits (`git log <default branch>..<branch>`) and reword each one that closes the spec, push the review fixes, rewrite its body (see "What the merge closes"), comment the review's reports on it, and only then mark it ready for review. Then use `zae:babysit-pr` to take it through CI and review bots, and stop when it is ready for the user to merge; when the user said "full send", merge it then: `gh pr merge <n> --squash --match-head-commit <sha>`, or the method the repo documents, never with `--admin`. "Full send" is permission to merge, and the owner's sign-off on the stories is still to come: leave the spec open, and say so in your report, with the command that checks its stories, `/zae:close-spec <spec>`. Without a draft PR, resolve each ticket the way the issue tracker closes work, and report the integration branch. End the PR body and your report with the **Also built**, **Also fixed** and **New issues** headings below.
 
 9. Clean up all **implementer subagent** worktrees.
 
@@ -64,9 +64,9 @@ Without a GitHub remote, there is no pull request: report the integration branch
 When the spec and tickets are GitHub issues, the merge closes every one that a **closing word** (`Closes`, `Fixes`, `Resolves`, in any form) stands in front of, in the pull request's title or body or in any commit message on the branch. Closing words are for tickets, in a repo that asks for a closing footer on every commit too. The spec stays open: `close-spec` closes it, once there is evidence for its stories and the owner signs off.
 
 - **The body** starts with `Closes #<ticket>`, one line for each ticket the branch builds (a ticket held, or left to someone else, gets none), and names the spec under `## Tracking`, as `- Spec: #<n> <title>`.
-- **A draft that already closes the spec** (an earlier run wrote it, say) gets that reference replaced by the `Spec:` line, and keeps every ticket's. Check this each time you write the body, the final rewrite after the review included.
+- **A draft that already closes the spec** (an earlier run wrote it, say) gets that reference replaced by the `Spec:` line, and keeps the line of every ticket the branch builds. Check this each time you write the body, the final rewrite after the review included.
 - **Commit messages and the title** name the spec as `Spec #<n>`. Tell this to every subagent that commits: implementer, merger, and the one that accepts the ADRs.
-- **Commits already on the branch** count too: many repos build the squash message from them. Before you mark the pull request ready, read `git log <default branch>..<branch>`. Reword each message that closes the spec to say `Spec #<n>`, and push with `--force-with-lease`.
+- **Commits already on the branch** count too: many repos build the squash message from them. Step 8 rewords each one that closes the spec to say `Spec #<n>`, and pushes with `--force-with-lease`.
 
 ## Work the tickets did not plan
 
