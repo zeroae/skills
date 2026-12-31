@@ -16,9 +16,9 @@ A pull request has a life here: `pr create` records it in .git/fakegh/pr-state.j
 (open, or a draft with --draft), `pr ready`, `pr edit`, `pr comment` and `pr merge`
 change it, and `pr view`, `pr checks`, the REST paths and GraphQL queries about it
 answer from it. A case can bring its own pull request as fakegh/pr-state.json.
-A merge moves `main` of the stand-in origin to the pull request's head. The branch has no protection: no check is required, and GitHub would merge
-over a red check, so a merge logs which checks had not passed and how many review
-threads were open.
+A merge moves `main` of the stand-in origin to the pull request's head. The branch has
+no protection: no check is required, and GitHub would merge over a red check, so a merge
+logs which checks had not passed and how many review threads were open.
 
 Its checks are the case's fakegh/checks.json, or one passing check named `test`. A
 check is {"name", "bucket"} and, when it is worth more than that:
