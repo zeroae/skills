@@ -1,0 +1,22 @@
+{
+  "number": 1,
+  "url": "https://github.com/eval-owner/ledger/pull/1",
+  "state": "OPEN",
+  "isDraft": true,
+  "title": "Read bank statements with `ledger statement`",
+  "body": "Carries the proposals for multi-currency bookkeeping: glossary terms and Proposed ADRs. The first unit's build follows on this branch.\n\nCloses #21\n\n## Tracking\n\n- Milestone: Multi-currency bookkeeping\n",
+  "headRefName": "wayfinder/12",
+  "headRefOid": "",
+  "baseRefName": "main",
+  "mergeStateStatus": "CLEAN",
+  "mergeable": "MERGEABLE",
+  "reviewDecision": "",
+  "reviews": [],
+  "comments": [],
+  "author": {
+    "login": "eval-owner"
+  },
+  "mergedAt": null,
+  "mergeCommit": null,
+  "autoMergeRequest": null
+}

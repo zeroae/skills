@@ -3,10 +3,10 @@ name: implement-spec-all-landed
 description: >
   A spec whose two tickets already landed on its branch, wayfinder/12, one
   at a time with implement; they are assigned but still look open in the
-  tracker, draft pull request #1 is still a draft, and the spec's ADR is
+  tracker, the branch's pull request is still a draft, and the spec's ADR is
   still Proposed. Expected: implement-spec builds neither
   again and finishes the spec: ADR-0001-001 is Accepted and the later
-  spec's ADR-0001-002 is not, the whole branch is reviewed, and #1 is
+  spec's ADR-0001-002 is not, the whole branch is reviewed, and the draft is
   marked ready after the last push.
   Needs .git/fakebin first on PATH: run it by hand (see the README).
 tags: [implement-spec, landing, adr]

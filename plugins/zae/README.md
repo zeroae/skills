@@ -62,7 +62,7 @@ Every skill is pinned, unchanged, unless the table says it is a fork.
 | Plan | `to-tickets` | Split a spec into the smallest set of tickets, with blocking links, each naming the modules it changes and any prototype it builds on; what the code already does gets no ticket | [mattpocock/skills](https://github.com/mattpocock/skills), forked |
 | Plan | `triage` | Sort incoming issues, and place each one: an issue an open spec's story needs becomes that story's ticket, in the spec's milestone, with a comment on the spec; one no story needs takes no milestone; one that would change what a milestone delivers is put to the user first | [mattpocock/skills](https://github.com/mattpocock/skills), forked |
 | Build | `implement` | One ticket, built and reviewed on the branch its spec names, or on a branch of its own when it has no spec (a triaged issue, say); `implement-spec` finishes the spec. On GitHub a ticket with no spec branch ends at a ready pull request, its checks green; add "full send" and it is merged too. Builds what a named prototype settled; unplanned work is built, ticketed or asked about; claims its tickets by assigning them | [mattpocock/skills](https://github.com/mattpocock/skills), forked |
-| Build | `implement-spec` | A spec's tickets to one pull request, on the branch the spec names or a new one, opened as a draft after the first ticket and pushed as each lands; skips tickets that already landed, then accepts the spec's ADRs, reviews the whole branch, marks it ready and watches it until its checks are green (add "full send" to merge it too); builds what a named prototype settled; unplanned work is built, ticketed or asked about; claims its tickets by assigning them | [mattpocock/skills](https://github.com/mattpocock/skills), forked |
+| Build | `implement-spec` | A spec's tickets to one pull request, on the branch the spec names or a new one, opened as a draft after the first ticket and pushed as each lands; skips tickets that already landed, then accepts the spec's ADRs, reviews the whole branch, marks it ready and watches it until its checks are green (add "full send" to merge it too); the merge closes the tickets and leaves the spec open for `close-spec`; builds what a named prototype settled; unplanned work is built, ticketed or asked about; claims its tickets by assigning them | [mattpocock/skills](https://github.com/mattpocock/skills), forked |
 | Build | `tdd` | Red, green, one slice at a time | [mattpocock/skills](https://github.com/mattpocock/skills), forked |
 | Build | `diagnosing-bugs` | A hard bug, with a tight feedback loop first | [mattpocock/skills](https://github.com/mattpocock/skills) |
 | Build | `codebase-design` | The deep-module vocabulary | [mattpocock/skills](https://github.com/mattpocock/skills) |
@@ -252,7 +252,11 @@ A case with a `with-github` file gets a stand-in GitHub from the scaffold: an
 `origin` whose github.com URL git rewrites to a local bare repo, and a fake
 `gh` in `.git/fakebin` (`evals/_fixtures/fake-gh`). Pushes and `gh` calls
 land, in order, in `.git/github.log`, with the text of any `--body-file` and
-each pushed ADR's `Status:`. The
+each pushed ADR's `Status:`; `.git/commits.log` holds the messages of the
+commits the pull request's branch adds to main, as the last push left them, and
+`.git/merges.log` the files each merge among them changed itself. A merge closes the
+issues that the title, body and commit messages name with a closing word, as
+GitHub does. A case can bring an open pull request as `fakegh/pr-state.json`. The
 fake numbers new issues from 100 and milestones from 1, and serves
 `gh issue view <n>` from the case's `fakegh/issue-<n>.json`. When that folder
 also has a `list-issues` file, `gh issue list` and a parent's sub-issues are

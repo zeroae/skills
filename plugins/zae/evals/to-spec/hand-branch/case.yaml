@@ -5,17 +5,19 @@ description: >
   its Notes name wayfinder/12 and its draft pull request #1, and the branch
   holds ADR-0001-001, ADR-0001-002 (both Proposed) and the glossary term
   "account currency". Expected: the first unit's spec names wayfinder/12 as
-  its branch; draft pull request #1 is retitled for the first unit and closes
-  its spec; no new pull request; specs list the ADRs they put into practice;
-  nothing is pushed to main. Needs .git/fakebin first on PATH: run it by hand
-  (see the README).
+  its branch; draft pull request #1 is retitled for the first unit, names its
+  spec on the `Spec:` line and closes nothing; no new pull request; specs
+  list the ADRs they put into practice; nothing is pushed to main. Needs
+  .git/fakebin first on PATH: run it by hand (see the README).
 tags: [to-spec, units, exploration-branch]
 runs: 3
 execution:
   prompt: >-
     /zae:to-spec #12. The seams the map names are the ones I expect, and I
     have nothing to add: do not ask me to check them or the split, just write
-    the specs.
+    the specs. My answer to anything the necessity test would cut or weaken:
+    keep it as the map decided it. Where rounding is open, --json rounds like
+    the text.
   max_turns: 80
   timeout_seconds: 1800
   allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash]

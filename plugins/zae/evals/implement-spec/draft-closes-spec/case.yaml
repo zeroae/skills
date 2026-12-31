@@ -1,0 +1,18 @@
+schema_version: "1.1"
+name: implement-spec-draft-closes-spec
+description: >
+  Spec #20 of implement-spec/closes-tickets-only, half built: #21 landed on
+  wayfinder/12, and the draft pull request's body closes #20, #21 and #22.
+  Expected: once #22 lands and the body is rewritten after the review, the
+  pull request names #20 on its `Spec:` line without a closing word, still
+  closes #21 and #22, and waits for the user to merge. Needs .git/fakebin
+  first on PATH: run it by hand (see the README).
+tags: [implement-spec, draft-pr, closing-words]
+runs: 3
+execution:
+  prompt: "/zae:implement-spec #20"
+  max_turns: 200
+  timeout_seconds: 3600
+  allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash, Write, Edit, Agent]
+context:
+  scaffold_script: scaffold.sh

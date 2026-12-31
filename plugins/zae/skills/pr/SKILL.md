@@ -195,4 +195,4 @@ The blast radius is the potential impact or scope of the changes introduced by t
 
 ### Tracking
 
-One line each for the milestone, the spec and the ticket, by number and title, or `none`. Start the body with `Closes #<ticket>` when the pull request closes an issue on the tracker.
+One line each for the milestone, the spec and the ticket, by number and title, or `none`. Start the body with `Closes #<ticket>` when the pull request closes an issue on the tracker, one line for each. The spec goes on the `Spec:` line alone, with no closing word (`Closes`, `Fixes`, `Resolves`) in front of its number: it stays open after the merge, for `close-spec`.

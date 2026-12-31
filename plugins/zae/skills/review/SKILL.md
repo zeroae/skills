@@ -128,4 +128,4 @@ End with one line each:
 - **Also fixed**: each one-shot fix, with what was wrong and its commit.
 - The findings not fixed under each heading: each with its issue, its line under **Minor, no issue**, or the reason it was dropped.
 
-When the change has an open pull request, put the `## Ticket` checklist in its body (keep the closing references), and council's results as `council` describes.
+When the change has an open pull request, put the `## Ticket` checklist in its body (keep its `Closes #<ticket>` lines), and council's results as `council` describes.

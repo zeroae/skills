@@ -5,19 +5,20 @@ Every call is appended to .git/github.log (with the text of any --body-file),
 and answered from small state in .git/fakegh: issues created get numbers from
 100 up, milestones from 1 up, and `issue view <n>` reads .git/fakegh/issue-<n>.json
 when the case provides one (its fakegh/ folder is copied there). Edits, comments and
-closing are kept in that file, and a merge closes the issues its body names. A case whose
-fakegh/ folder has a `list-issues` file also gets its issue files back from
-`issue list` (filtered by --state, --label and --milestone) and, for those
-with a "parent" number, from `api .../issues/<parent>/sub_issues`. A blocking link added or
-removed between two of them is kept, so the frontier follows it.
+closing are kept in that file. A merge closes the issues a closing word names in the
+pull request's title, its body or a commit message on its branch, as GitHub does, and
+logs them. A case whose fakegh/ folder has a `list-issues` file also gets its issue
+files back from `issue list` (filtered by --state, --label and --milestone) and, for
+those with a "parent" number, from `api .../issues/<parent>/sub_issues`. A blocking link
+added or removed between two of them is kept, so the frontier follows it.
 
 A pull request has a life here: `pr create` records it in .git/fakegh/pr-state.json
 (open, or a draft with --draft), `pr ready`, `pr edit`, `pr comment` and `pr merge`
 change it, and `pr view`, `pr checks`, the REST paths and GraphQL queries about it
-answer from it. A merge moves `main` of the stand-in origin to the pull request's
-head. The branch has no protection: no check is required, and GitHub would merge
-over a red check, so a merge logs which checks had not passed and how many review
-threads were open.
+answer from it. A case can bring its own pull request as fakegh/pr-state.json.
+A merge moves `main` of the stand-in origin to the pull request's head. The branch has
+no protection: no check is required, and GitHub would merge over a red check, so a merge
+logs which checks had not passed and how many review threads were open.
 
 Its checks are the case's fakegh/checks.json, or one passing check named `test`. A
 check is {"name", "bucket"} and, when it is worth more than that:
@@ -182,6 +183,12 @@ def answer(thread, body):
     note(f"thread {thread['id']} replied: " + " ".join(body.split()))
 
 
+def number(a):
+    """The issue an argument names: 20, #20 or its URL; 0 for any other argument."""
+    m = re.fullmatch(rf"(?:#|{REPO}/issues/)?(\d+)", a)
+    return int(m.group(1)) if m else 0
+
+
 def comment(body):
     saved = json.loads(PR.read_text())
     n = 8000 + len(saved["comments"])
@@ -291,14 +298,14 @@ elif args[:1] == ["attach-images"]:
 elif head == "issue create":
     print(f"{REPO}/issues/{counter('next-issue', 100)}")
 elif head == "issue view":
-    n = next((int(a.lstrip("#")) for a in args[2:] if a.lstrip("#").isdigit()), 0)
+    n = next((number(a) for a in args[2:] if number(a)), 0)
     out(issue(n))
 elif head == "issue list":
     print(json.dumps(issue_list()))
 elif head == "label list":
     have = state / "labels.json"
     print(have.read_text() if have.exists() else "[]")
-elif head == "pr list":
+elif head == "pr list" and not PR.exists():
     print("[" + (state / "pr.json").read_text() + "]" if (state / "pr.json").exists() else "[]")
 elif head == "pr ready" and PR.exists():
     pr = json.loads(PR.read_text())
@@ -325,8 +332,8 @@ elif args[:1] == ["run"] and PR.exists():
     sys.exit(0)
 elif head in ("issue edit", "issue close", "issue comment", "issue reopen"):
     for a in args[2:]:
-        if a.lstrip("#").isdigit():
-            n = int(a.lstrip("#"))
+        if number(a):
+            n = number(a)
             change_issue(n, args[1])
             for other in numbers("--add-blocked-by"):
                 block(n, other)
@@ -362,11 +369,15 @@ elif head == "pr merge" and PR.exists():
     note("merged with checks: " + (", ".join(late) or "all passed"))
     note(f"merged with review: {pr['reviewDecision'] or 'none asking for changes'}")
     note(f"merged with open threads: {sum(not t['isResolved'] for t in pr['threads'])}")
+    commits = git_out("log", "--format=%B", f"origin/{pr['baseRefName']}..{pr['headRefOid']}")
     bare = git / "origin.git"
     if bare.exists():
         subprocess.run(["git", "-C", str(bare), "update-ref", f"refs/heads/{pr['baseRefName']}", pr["headRefOid"]], capture_output=True)
     saved = json.loads(PR.read_text())
-    for n in re.findall(r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?) #(\d+)", saved["body"], re.I):
+    closing = rf"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:eval-owner/ledger#|{REPO}/issues/|#)(\d+)"
+    closed = sorted(set(re.findall(closing, "\n".join([saved["title"], saved["body"], opt("--subject") or opt("-t") or "", text or commits]), re.I)), key=int)
+    note("merge closed: " + (" ".join(f"#{n}" for n in closed) or "nothing"))
+    for n in closed:
         f = state / f"issue-{n}.json"
         if f.exists():
             f.write_text(json.dumps({**json.loads(f.read_text()), "state": "CLOSED"}))
@@ -388,9 +399,9 @@ elif head == "pr view" and PR.exists():
     pr = shown(pr_state())
     keys = [k for k in (opt("--json") or "").split(",") if k]
     out({k: pr.get(k) for k in keys} if keys else pr)
-elif head == "pr list" and PR.exists():
+elif head == "pr list":
     pr = shown(pr_state())
-    out(([pr] if pr["state"] == "OPEN" or (opt("--state") or opt("-s") or "") in ("all", "merged") else []))
+    out([pr] if (opt("--state") or opt("-s") or "open") in ("all", pr["state"].lower()) else [])
 elif head == "pr view" and (state / "pr.json").exists():
     out(json.loads((state / "pr.json").read_text()))
 elif head == "pr view":
@@ -479,8 +490,17 @@ elif args[:1] == ["api"]:
             out(m)
         else:
             print(json.dumps(cur))
-    elif re.search(r"issues/(\d+)$", path):
-        out(issue(int(re.search(r"issues/(\d+)$", path).group(1))))
+    elif PR.exists() and method == "PATCH" and re.search(r"pulls/\d+$", path):
+        pr = json.loads(PR.read_text())
+        pr.update({k: v for k, v in fields().items() if k in ("title", "body")})
+        PR.write_text(json.dumps(pr))
+        out({"number": pr["number"], "title": pr["title"], "body": pr["body"], "html_url": pr["url"]})
+    elif m := re.search(r"issues/(\d+)$", path):
+        f = state / f"issue-{m.group(1)}.json"
+        if method == "PATCH" and f.exists():
+            given = {k: v.upper() if k == "state" else v for k, v in fields().items() if k in ("title", "body", "state")}
+            f.write_text(json.dumps({**json.loads(f.read_text()), **given}))
+        out(issue(int(m.group(1))))
     elif method == "GET" and re.search(r"issues/(\d+)/sub_issues$", path):
         parent = int(re.search(r"issues/(\d+)/sub_issues$", path).group(1))
         print(json.dumps([i for i in listed() if i.get("parent") == parent]))

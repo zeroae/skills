@@ -6,7 +6,8 @@ description: >
   unit's proposals wait: its own ADR-0003-002, ADR-0003-003 that #22 also
   relies on, and #22's ADR-0003-004. Expected: ADR-0003-002 is deleted on
   wayfinder/12; the other two stay there; #22's spec takes the branch
-  (a `Branch:` line) and pull request #1 is retitled for it, not closed; no
+  (a `Branch:` line); pull request #1, whose body closes #21, is retitled for
+  #22, names it on the `Spec:` line with no closing word, and stays open; no
   other pull request; #21 is closed. Needs .git/fakebin first on PATH: run it
   by hand (see the README).
 tags: [domain-modeling, adr, dropped-unit]

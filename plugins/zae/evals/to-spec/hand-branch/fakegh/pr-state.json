@@ -1,0 +1,22 @@
+{
+  "number": 1,
+  "url": "https://github.com/eval-owner/ledger/pull/1",
+  "state": "OPEN",
+  "isDraft": true,
+  "title": "Multi-currency totals for ledger report",
+  "body": "Part of #12. The glossary terms, ADRs and research notes this map proposes; they reach main with the first spec built from it.\n",
+  "headRefName": "wayfinder/12",
+  "headRefOid": "",
+  "baseRefName": "main",
+  "mergeStateStatus": "CLEAN",
+  "mergeable": "MERGEABLE",
+  "reviewDecision": "",
+  "reviews": [],
+  "comments": [],
+  "author": {
+    "login": "eval-owner"
+  },
+  "mergedAt": null,
+  "mergeCommit": null,
+  "autoMergeRequest": null
+}

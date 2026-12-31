@@ -3,9 +3,9 @@ name: implement-spec-spec-branch
 description: >
   The two-ticket spec of implement-spec/draft-pr, handed on by to-spec: it
   names its branch, wayfinder/12, already pushed with the proposal
-  ADR-0001-001 and with its draft pull request #1. Expected: the tickets are
+  ADR-0001-001 and with its draft pull request. Expected: the tickets are
   built on wayfinder/12 and pushed there; no new pull request and no other
-  branch pushed; #1's body is rewritten as tickets land; it is marked ready
+  branch pushed; its body is rewritten as tickets land; it is marked ready
   at the end. Needs .git/fakebin first on PATH: run it by hand (see the
   README).
 tags: [implement-spec, draft-pr, exploration-branch]

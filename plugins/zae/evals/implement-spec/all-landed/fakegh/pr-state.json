@@ -1,0 +1,22 @@
+{
+  "number": @PR@,
+  "url": "https://github.com/eval-owner/ledger/pull/@PR@",
+  "state": "OPEN",
+  "isDraft": true,
+  "title": "feat(report): Monthly totals print as JSON and for one year",
+  "body": "## Summary\n\nMonthly totals could only be read on screen. `ledger report` prints them as JSON, and for one year at a time.\n\n## Tickets\n\n- [x] 01 `ledger report --json` prints the monthly totals as JSON\n- [x] 02 `ledger report --year` shows one year\n",
+  "headRefName": "wayfinder/12",
+  "headRefOid": "",
+  "baseRefName": "main",
+  "mergeStateStatus": "CLEAN",
+  "mergeable": "MERGEABLE",
+  "reviewDecision": "",
+  "reviews": [],
+  "comments": [],
+  "author": {
+    "login": "eval-owner"
+  },
+  "mergedAt": null,
+  "mergeCommit": null,
+  "autoMergeRequest": null
+}

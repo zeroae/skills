@@ -1,7 +1,7 @@
 # Spec: JSON output and a year filter for `ledger report`
 
 Status: ready-for-agent
-Branch: `wayfinder/12`, draft pull request #1
+Branch: `wayfinder/12`, draft pull request #@PR@
 
 ## Decisions it puts into practice
 

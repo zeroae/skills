@@ -17,9 +17,10 @@ type(area): Plain sentence
 
 ## Merging
 
-Every pull request is squash-merged. Its title becomes the commit subject
-and its body the commit body, so write both for someone reading `git log`
-a year from now.
+Every pull request is squash-merged. Its title becomes the commit subject,
+and its body or the branch's commit messages the commit body, as the repo's
+squash setting says. Write all three for someone reading `git log` a year
+from now.
 
 ## Pull request body
 
@@ -32,7 +33,17 @@ a year from now.
 3. **Tracking.** One line each: `Milestone:`, `Spec:`, `Ticket:`, naming the
    issue by number and title, or `none`.
 
-Start the body with `Closes #<ticket>` when it closes an issue.
+Start the body with `Closes #<ticket>`, one line for each ticket or issue the
+merge finishes.
+
+### Closing words
+
+A closing word is any form of `close`, `fix` or `resolve` in front of an issue
+number. GitHub acts on one in a pull request's title or body and in a commit
+message, and closes that issue at the merge. Closing words are for tickets. A
+spec is named on the `Spec:` line of the body, and as `Spec #<n>` in a title or
+a commit message: it stays open after the merge, until `close-spec` has the
+evidence and the owner's sign-off.
 
 ## Changelog
 

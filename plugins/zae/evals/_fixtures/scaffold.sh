@@ -12,6 +12,13 @@ if [ -f "$case_dir/fixtures" ]; then
   while read -r extra; do [ -z "$extra" ] || cp -R "$here/$extra/." .; done < "$case_dir/fixtures"
 fi
 if [ -d "$case_dir/overlay" ]; then cp -R "$case_dir/overlay/." .; fi
+# A pull request the case brings (fakegh/pr-state.json) gets a number of the
+# workspace's own, by the same sum as fake-gh's `pr create`: @PR@ stands for it
+# in the case's fakegh/ files and in the specs of its overlay/.
+if [ -f "$case_dir/fakegh/pr-state.json" ]; then
+  pr=$(python3 -c 'import sys, zlib; print(1 + zlib.crc32(sys.argv[1].encode()) % 9000)' "$(pwd)/.git")
+  if [ -d .scratch ]; then find .scratch -name spec.md -exec sed -i "s/@PR@/$pr/g" {} +; fi
+fi
 git init -q -b main
 git config user.name "Eval Owner"
 git config user.email "owner@example.com"
@@ -31,9 +38,12 @@ fi
 # A case with a `with-github` file gets a stand-in GitHub: an `origin` whose
 # github.com URL git rewrites to a local bare repo, and a fake `gh` in
 # .git/fakebin (put it first on PATH; see fake-gh). Pushes and gh calls go,
-# in order, to .git/github.log.
+# in order, to .git/github.log. .git/commits.log holds the messages of the
+# commits the pull request's branch adds to main (every pushed branch, until
+# there is a pull request), as the last push left them, and .git/merges.log the files
+# each merge among them changed itself.
 if [ -f "$case_dir/with-github" ]; then
-  ws=$(pwd); bare="$ws/.git/origin.git"; log="$ws/.git/github.log"
+  ws=$(pwd); bare="$ws/.git/origin.git"; log="$ws/.git/github.log"; base=$(git rev-parse main)
   git init -q --bare "$bare"
   cat > "$bare/hooks/post-receive" <<HOOK
 #!/usr/bin/env bash
@@ -41,6 +51,9 @@ while read -r old new ref; do
   echo "\$(date +%s.%N) push \$ref \${new:0:7}"
   git grep -H -m1 '^Status:' "\$new" -- docs/adr 2>/dev/null | sed 's/^[^:]*:/  | adr /'
 done >> "$log"
+head=\$(sed -n 's/.*"headRefName": "\([^"]*\)".*/\1/p' "$ws/.git/fakegh/pr-state.json" 2>/dev/null)
+git log --format='%h %B' "\${head:---branches}" --not $base > "$ws/.git/commits.log"
+git log --merges --cc --name-only --format='%h %s' "\${head:---branches}" --not $base > "$ws/.git/merges.log"
 HOOK
   chmod +x "$bare/hooks/post-receive"
   git remote add origin https://github.com/eval-owner/ledger.git
@@ -50,4 +63,5 @@ HOOK
   mkdir -p .git/fakebin .git/fakegh
   cp "$here/fake-gh" .git/fakebin/gh
   if [ -d "$case_dir/fakegh" ]; then cp -R "$case_dir/fakegh/." .git/fakegh/; fi
+  if [ -f .git/fakegh/pr-state.json ]; then sed -i "s/@PR@/$pr/g" .git/fakegh/*.json; fi
 fi
