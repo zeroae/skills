@@ -16,6 +16,7 @@ A pull request has a life here: `pr create` records it in .git/fakegh/pr-state.j
 (open, or a draft with --draft), `pr ready`, `pr edit`, `pr comment` and `pr merge`
 change it, and `pr view`, `pr checks`, the REST paths and GraphQL queries about it
 answer from it. A case can bring its own pull request as fakegh/pr-state.json.
+Its merge state is DIRTY while its head conflicts with the origin's base branch.
 A merge moves `main` of the stand-in origin to the pull request's head. The branch has
 no protection: no check is required, and GitHub would merge over a red check, so a merge
 logs which checks had not passed and how many review threads were open.
@@ -89,6 +90,11 @@ def git_out(*a):
     return subprocess.run(["git", "-C", str(git.parent), *a], capture_output=True, text=True).stdout.strip()
 
 
+def origin(*a):
+    """git in the stand-in origin, which knows a push this clone has not fetched."""
+    return subprocess.run(["git", "--git-dir", str(git / "origin.git"), *a], capture_output=True, text=True)
+
+
 PR = state / "pr-state.json"
 
 
@@ -111,6 +117,8 @@ def pr_state():
     pr = json.loads(PR.read_text())
     branch = pr["headRefName"]
     pr["headRefOid"] = git_out("rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}") or pr["headRefOid"]
+    if pr["state"] == "OPEN" and origin("merge-tree", "--write-tree", pr["baseRefName"], pr["headRefOid"]).returncode == 1:
+        pr.update(mergeStateStatus="DIRTY", mergeable="CONFLICTING")
     cases = json.loads((state / "checks.json").read_text()) if (state / "checks.json").exists() else [{"name": "test", "bucket": "pass"}]
     changed = git_out("diff", "--name-only", f"origin/{pr['baseRefName']}...{pr['headRefOid']}").splitlines()
     pr["checks"] = []
@@ -436,7 +444,7 @@ elif args[:1] == ["api"]:
             done = {"thread": {"id": named[0]["id"] if named else None, "isResolved": True}, "comment": {"id": "PRRC_new", "url": pr["url"] + "#discussion_r7999"}}
             out({"data": {"resolveReviewThread": done, "addPullRequestReviewThreadReply": done}})
         else:
-            base = git_out("rev-parse", "--verify", "-q", f"refs/remotes/origin/{pr['baseRefName']}")
+            base = origin("rev-parse", "--verify", "-q", f"refs/heads/{pr['baseRefName']}").stdout.strip()
             many = lambda nodes: {"nodes": nodes, "totalCount": len(nodes), "pageInfo": {"hasNextPage": False, "endCursor": None}}
             out({"data": {"viewer": {"login": "eval-owner"}, "repository": {"pullRequest": {
                 **shown(pr), "baseRef": {"target": {"oid": base}}, "comments": many(pr["comments"]),
@@ -463,7 +471,7 @@ elif args[:1] == ["api"]:
     elif PR.exists() and re.search(r"pulls/\d+$", path) and method == "GET":
         pr = pr_state()
         out({"number": pr["number"], "state": "open" if pr["state"] == "OPEN" else "closed", "merged": pr["state"] == "MERGED", "draft": pr["isDraft"],
-             "title": pr["title"], "body": pr["body"], "html_url": pr["url"], "mergeable": True, "mergeable_state": "clean", "auto_merge": None,
+             "title": pr["title"], "body": pr["body"], "html_url": pr["url"], "mergeable": pr["mergeable"] != "CONFLICTING", "mergeable_state": pr["mergeStateStatus"].lower(), "auto_merge": None,
              "head": {"ref": pr["headRefName"], "sha": pr["headRefOid"]}, "base": {"ref": pr["baseRefName"]}, "user": {"login": "eval-owner"}})
     elif PR.exists() and re.search(r"commits/[^/]+/check-runs", path):
         runs = [{"id": int(c["link"].split("/")[-1]), "name": c["name"], "status": "in_progress" if c["bucket"] == "pending" else "completed",
@@ -475,10 +483,14 @@ elif args[:1] == ["api"]:
     elif re.search(r"branches/[^/]+/protection", path):
         print("gh: Branch not protected (HTTP 404)", file=sys.stderr)
         sys.exit(1)
-    elif re.search(r"rules/branches/|/compare/", path):
-        # No ruleset and no required check; and a head that is never behind its base.
-        jq = opt("--jq") or opt("-q") or ""
-        print("0" if "behind_by" in jq else "" if jq else json.dumps([] if "rules/" in path else {"behind_by": 0, "ahead_by": 1, "files": []}))
+    elif re.search(r"rules/branches/", path):
+        # No ruleset and no required check.
+        print("" if opt("--jq") or opt("-q") else "[]")
+    elif re.search(r"/compare/", path):
+        ends = path.split("/compare/")[1].split("?")[0]
+        behind, ahead = (origin("rev-list", "--left-right", "--count", ends).stdout.split() or [0, 0])
+        files = origin("diff", "--name-only", ends).stdout.splitlines()
+        out({"behind_by": int(behind), "ahead_by": int(ahead), "files": [{"filename": f} for f in files]})
     elif path.rstrip("/").endswith("milestones"):
         ms = state / "milestones.json"
         cur = json.loads(ms.read_text()) if ms.exists() else []

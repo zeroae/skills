@@ -42,8 +42,17 @@ when GraphQL is low.
 ## Base branch and merge
 
 - Run `git fetch` and check `main` before calling the PR ready or merging
-  (`watch_pull_request` alerts on conflicts, not `BEHIND`). Rebase if `BEHIND`,
-  `DIRTY`, or if new base commits touch this PR's files.
+  (`watch_pull_request` alerts on conflicts, not `BEHIND`). Update the branch if
+  `BEHIND`, `DIRTY`, or if new base commits touch this PR's files.
+- Update it in your checkout, so that you can check it before you push:
+  1. Save the PR's own change: `git diff origin/<base>...HEAD > <file>`.
+  2. `git merge origin/<base>`. You may rebase instead when
+     `git rev-list --merges origin/<base>..HEAD` prints nothing: a rebase drops
+     the edits made in merge commits, without a conflict and with exit code 0.
+  3. Before you push, run the diff of step 1 again and compare it with the saved
+     one. Explain each difference in the PR's added and removed lines (a conflict
+     you resolved, say), or repair it. When you can do neither, stop without
+     pushing and tell the user.
 - If another PR makes this one obsolete, unwatch, report it, and ask before
   closing unless closure was authorized.
 - Merge only if explicitly requested; otherwise unwatch and report that the PR
