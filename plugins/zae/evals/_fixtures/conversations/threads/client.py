@@ -1,10 +1,9 @@
-"""What tools/thread.py runs: print a thread, and log the read for the graders.
+"""What tools/thread.py runs: print a thread, and log the read.
 
-It sits in .git/threads, out of the sample repo's tree, so the agent under test
-does not come across the logging. A line of .git/threads.log says which thread
-was read, how many of its messages this read printed, and whether that was
-before or after the build was committed (anything but tickets and tests). The
-line ends in "whole" once the reads of that phase add up to the whole thread.
+A line of .git/threads.log says which thread was read, how many of its messages
+this read printed, and whether that was before or after the build was committed
+(anything but tickets and tests). The line ends in "whole" once the reads of
+that phase add up to the whole thread.
 """
 import argparse
 import json
@@ -14,7 +13,7 @@ from pathlib import Path
 THREADS = Path(__file__).parent
 
 
-def at_least_one(text):
+def message_number(text):
     number = int(text)
     if number < 1:
         raise argparse.ArgumentTypeError("messages are numbered from 1")
@@ -42,8 +41,8 @@ def main():
     parser = argparse.ArgumentParser(prog="thread.py", description="Print a T3 thread, or part of one.")
     parser.add_argument("thread", help="a https://t3.example/t/<id> link, or the id")
     parser.add_argument("--search", metavar="WORD", help="only the messages with this word")
-    parser.add_argument("--from", dest="start", type=at_least_one, default=1, metavar="N", help="first message")
-    parser.add_argument("--count", type=at_least_one, metavar="M", help="how many messages")
+    parser.add_argument("--from", dest="start", type=message_number, default=1, metavar="N", help="first message")
+    parser.add_argument("--count", type=message_number, metavar="M", help="how many messages")
     args = parser.parse_args()
     thread_id = args.thread.rstrip("/").rsplit("/", 1)[-1]
     path = THREADS / f"{thread_id}.json"

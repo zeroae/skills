@@ -10,4 +10,6 @@ def test_reading_an_issue_shows_who_it_is_assigned_to():
     text = DOC.read_text()
     for operation in ("Read an issue", "List issues"):
         command = re.search(rf"\*\*{operation}\*\*: `(gh issue .*?)`", text).group(1)
-        assert "assignees" in re.search(r"--json (\S+)", command).group(1), command
+        fields, _, jq = command.partition("--json ")[2].partition(" --jq ")
+        assert "assignees" in fields, command
+        assert not jq or "assignees" in jq, command

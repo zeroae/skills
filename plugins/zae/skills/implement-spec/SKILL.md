@@ -20,7 +20,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 ## Steps
 
-1. Read the spec and tickets to understand the task graph. For what their `Source:` lines name, follow "Reading what a `Source:` line names" below, and put that section, word for word, in the brief of every subagent you point to the spec or a ticket: explorer, implementer, merger, and whoever fixes the review's findings.
+1. Read the spec and tickets to understand the task graph. For what their `Source:` lines name, follow "Reading what a `Source:` line names" below, and put that section, word for word, in the brief of every subagent you point to the spec or a ticket, from the explorer to the one that accepts the ADRs.
 
 2. (optional) Use an **exploration subagent** to conduct any exploration required by the tickets - relevant codebase files or external documentation. Ensure the exploration subagent can save files - it should save its markdown notes in a directory outside the repo, accessible by all future subagents. This lets **implementer subagents** focus on implementation rather than exploration.
 
@@ -82,7 +82,7 @@ Start with the spec, its tickets and the code they touch. A `Source:` line on th
 - **Issues, pull requests and commits**: read them before writing code, as you do the ADRs and prototype branches the ticket or spec names. The ticket summarises them, and a summary can drop what matters.
 - **Conversations** (a T3 thread, a session link), wherever the ticket or spec links them, **and anything else on that line**, such as a paper or a design document: keep each one closed until the ticket, its spec, those issues and the code leave you with a question it can answer. You have one when the ticket or spec tells you to read it, when a claim needs checking against where it came from, or when a missing or conflicting detail affects the code or its tests. Write the question in one line, then open the one reference that settles it: the paper for what a theorem says, the conversation the ticket points to for what was decided. Read the smallest part that answers it (search it, or read a range), and stop there.
 
-When what you read conflicts with the ticket or its spec, that is the **Ask** case below.
+When what you read conflicts with the ticket or its spec, build nothing on either. A subagent reports the conflict to the coordinator, who asks the user: it is the **Ask** case of the rule on unplanned work.
 
 ## Work the tickets did not plan
 
