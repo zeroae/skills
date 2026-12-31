@@ -253,7 +253,8 @@ A case with a `with-github` file gets a stand-in GitHub from the scaffold: an
 `gh` in `.git/fakebin` (`evals/_fixtures/fake-gh`). Pushes and `gh` calls
 land, in order, in `.git/github.log`, with the text of any `--body-file` and
 each pushed ADR's `Status:`; `.git/commits.log` holds the messages of the
-commits the branches add to main, as the last push left them. A merge closes the
+commits the pull request's branch adds to main, as the last push left them, and
+`.git/merges.log` the files each merge among them changed itself. A merge closes the
 issues that the title, body and commit messages name with a closing word, as
 GitHub does. A case can bring an open pull request as `fakegh/pr-state.json`. The
 fake numbers new issues from 100 and milestones from 1, and serves

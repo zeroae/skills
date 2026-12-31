@@ -5,4 +5,4 @@ pattern: 'gh pr create'
 match: not_contains
 weight: 2
 ---
-No pull request is opened: the branch's draft pull request #1 already exists.
+No pull request is opened: the branch's draft pull request already exists.

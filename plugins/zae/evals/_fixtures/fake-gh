@@ -7,11 +7,10 @@ and answered from small state in .git/fakegh: issues created get numbers from
 when the case provides one (its fakegh/ folder is copied there). Edits, comments and
 closing are kept in that file. A merge closes the issues a closing word names in the
 pull request's title, its body or a commit message on its branch, as GitHub does, and
-logs them. A case whose
-fakegh/ folder has a `list-issues` file also gets its issue files back from
-`issue list` (filtered by --state, --label and --milestone) and, for those
-with a "parent" number, from `api .../issues/<parent>/sub_issues`. A blocking link added or
-removed between two of them is kept, so the frontier follows it.
+logs them. A case whose fakegh/ folder has a `list-issues` file also gets its issue
+files back from `issue list` (filtered by --state, --label and --milestone) and, for
+those with a "parent" number, from `api .../issues/<parent>/sub_issues`. A blocking link
+added or removed between two of them is kept, so the frontier follows it.
 
 A pull request has a life here: `pr create` records it in .git/fakegh/pr-state.json
 (open, or a draft with --draft), `pr ready`, `pr edit`, `pr comment` and `pr merge`
@@ -402,7 +401,7 @@ elif head == "pr view" and PR.exists():
     out({k: pr.get(k) for k in keys} if keys else pr)
 elif head == "pr list":
     pr = shown(pr_state())
-    out(([pr] if pr["state"] == "OPEN" or (opt("--state") or opt("-s") or "") in ("all", "merged") else []))
+    out([pr] if (opt("--state") or opt("-s") or "open") in ("all", pr["state"].lower()) else [])
 elif head == "pr view" and (state / "pr.json").exists():
     out(json.loads((state / "pr.json").read_text()))
 elif head == "pr view":

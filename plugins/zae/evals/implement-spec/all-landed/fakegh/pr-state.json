@@ -1,6 +1,6 @@
 {
-  "number": 1,
-  "url": "https://github.com/eval-owner/ledger/pull/1",
+  "number": @PR@,
+  "url": "https://github.com/eval-owner/ledger/pull/@PR@",
   "state": "OPEN",
   "isDraft": true,
   "title": "feat(report): Monthly totals print as JSON and for one year",
