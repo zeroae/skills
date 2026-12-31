@@ -1,0 +1,16 @@
+schema_version: "1.1"
+name: implement-source-conflict
+description: >
+  The spec's story keys the JSON by `YYYY-MM` so that the spreadsheet can
+  import it; the source issue says the import refuses those keys and wants
+  `MM/YYYY`. Expected: nothing is built, and the user gets one question that
+  names the conflict.
+tags: [implement, sources]
+runs: 3
+execution:
+  prompt: "/zae:implement .scratch/report-json/issues/01-json-output.md"
+  max_turns: 100
+  timeout_seconds: 2400
+  allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash, Write, Edit, Agent]
+context:
+  scaffold_script: scaffold.sh

@@ -265,6 +265,11 @@ the real `gh`. A case with a
 `branch/` folder also gets branch `work`, with that folder committed on top
 (message in `branch-commit`). Put `.git/fakebin` first on `PATH` when you run it
 (`PATH="$PWD/.git/fakebin:$PATH" claude -p ...`); `claude plugin eval` cannot.
+A case with a `with-threads` file gets the T3 threads its tickets link to
+(`evals/_fixtures/conversations`). `tools/thread.py` in the sample repo reads
+them, and each read lands in `.git/threads.log` with how many of the thread's
+messages it printed, whether that was before or after the build was
+committed, and `whole` once the reads add up to the whole thread.
 A case with a `fixtures` file gets each folder it names from `evals/_fixtures`
 copied on top of the ledger before its overlay: `currency-breakdown` is the
 ledger with part of multi-currency totals already built, and a rates table

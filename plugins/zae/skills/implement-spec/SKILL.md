@@ -20,7 +20,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 ## Steps
 
-1. Read the spec and tickets to understand the task graph.
+1. Read the spec and tickets to understand the task graph. For what their `Source:` lines name, follow "Reading what a `Source:` line names" below, and put that section, word for word, in the brief of every subagent you point to the spec or a ticket: explorer, implementer, merger, and whoever fixes the review's findings.
 
 2. (optional) Use an **exploration subagent** to conduct any exploration required by the tickets - relevant codebase files or external documentation. Ensure the exploration subagent can save files - it should save its markdown notes in a directory outside the repo, accessible by all future subagents. This lets **implementer subagents** focus on implementation rather than exploration.
 
@@ -28,7 +28,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 4. Claim each ticket before its implementer starts: assign it to whoever drives the work. A ticket someone else is assigned to is taken: leave it, and say so in your report. Use a fresh **implementer subagent** for each ticket, each in its own worktree on its own branch. Each implementer subagent:
    - confirms its worktree is based on the integration branch before starting, and resets onto it if not;
-   - reads what the ticket's or spec's `Source:` line names before writing code;
+   - reads what the ticket's or spec's `Source:` line names by the rule below;
    - reads any prototype branch the ticket or spec names before writing code, and builds the parts to keep as the prototype settled them (building one differently is a decision the spec did not make: it reports it, as the rule below says);
    - uses `zae:tdd` to build the ticket, testing at the public interface the ticket's acceptance criteria name without stopping to confirm the seams;
    - sorts any work the ticket did not plan by the rule below, and reports what it built and what issues it opened;
@@ -74,6 +74,15 @@ When the spec and tickets are GitHub issues, the merge closes every one that a *
   1. Note the branch's own tip, the old tip.
   2. Change the messages alone, with `git filter-branch -f --original refs/reworded/<old tip> --msg-filter '<command>' origin/<default branch>..<branch>`, which keeps every commit's content and parents, where a rebase replays the merges. The command turns the spec's closing reference into `Spec #<n>` and passes everything else through, the tickets' closing words included.
   3. Check that `git diff <old tip> <branch>` is empty, and push with `--force-with-lease=<branch>:<remote tip>`, the remote tip you noted. When the push is rejected, put the branch back on its old tip. `stale info` means someone pushed since: start again from the fetch. With any other reason (the repo forbids a force push, or wants signed commits, and the rewrite drops signatures), the pull request stays a draft to the end of the run (`gh pr ready <n> --undo` if it is ready), and your report names the commits that close the spec.
+
+## Reading what a `Source:` line names
+
+Start with the spec, its tickets and the code they touch. A `Source:` line on the ticket or its spec says where its facts came from. What to do with a reference depends on its kind:
+
+- **Issues, pull requests and commits**: read them before writing code, as you do the ADRs and prototype branches the ticket or spec names. The ticket summarises them, and a summary can drop what matters.
+- **Conversations** (a T3 thread, a session link), wherever the ticket or spec links them, **and anything else on that line**, such as a paper or a design document: keep each one closed until the ticket, its spec, those issues and the code leave you with a question it can answer. You have one when the ticket or spec tells you to read it, when a claim needs checking against where it came from, or when a missing or conflicting detail affects the code or its tests. Write the question in one line, then open the one reference that settles it: the paper for what a theorem says, the conversation the ticket points to for what was decided. Read the smallest part that answers it (search it, or read a range), and stop there.
+
+When what you read conflicts with the ticket or its spec, that is the **Ask** case below.
 
 ## Work the tickets did not plan
 
