@@ -61,11 +61,12 @@ Without a GitHub remote, there is no pull request: report the integration branch
 
 ## What the merge closes
 
-When the spec and tickets are GitHub issues, the merge closes every one that a **closing word** (`Closes`, `Fixes`, `Resolves`, in any form) stands in front of, in the pull request's title or body or in a commit message. It closes the tickets and leaves the spec open: `close-spec` closes the spec, once there is evidence for its stories and the owner signs off.
+When the spec and tickets are GitHub issues, the merge closes every one that a **closing word** (`Closes`, `Fixes`, `Resolves`, in any form) stands in front of, in the pull request's title or body or in any commit message on the branch. Closing words are for tickets, in a repo that asks for a closing footer on every commit too. The spec stays open: `close-spec` closes it, once there is evidence for its stories and the owner signs off.
 
-- **The body** starts with `Closes #<ticket>`, one line for each of the spec's tickets, and names the spec under `## Tracking`, as `- Spec: #<n> <title>`.
+- **The body** starts with `Closes #<ticket>`, one line for each ticket the branch builds (a ticket held, or left to someone else, gets none), and names the spec under `## Tracking`, as `- Spec: #<n> <title>`.
 - **A draft that already closes the spec** (an earlier run wrote it, say) gets that reference replaced by the `Spec:` line, and keeps every ticket's. Check this each time you write the body, the final rewrite after the review included.
 - **Commit messages and the title** name the spec as `Spec #<n>`. Tell this to every subagent that commits: implementer, merger, and the one that accepts the ADRs.
+- **Commits already on the branch** count too: many repos build the squash message from them. Before you mark the pull request ready, read `git log <default branch>..<branch>`. Reword each message that closes the spec to say `Spec #<n>`, and push with `--force-with-lease`.
 
 ## Work the tickets did not plan
 

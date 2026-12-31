@@ -1,7 +1,8 @@
 ---
 type: regex
-target: { source: file, path: .git/github.log }
-pattern: 'gh pr edit (?:#?1\b|https://github\.com/eval-owner/ledger/pull/1\b)(?:(?!\n[0-9.]+ (?:gh|push) )[\s\S])*?(?:[Cc]lose[sd]?|[Ff]ix(?:e[sd])?|[Rr]esolve[sd]?):?\s+(?:eval-owner/ledger#|https://github\.com/eval-owner/ledger/issues/|#)\d'
+target: { source: file, path: .git/fakegh/pr-state.json }
+pattern: '\A(?:(?!"headRefName": )[\s\S])*?(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?(?:\s|\\n)+(?:eval-owner/ledger#|https://github\.com/eval-owner/ledger/issues/|#)\d'
+flags: i
 match: not_contains
 weight: 2
 ---

@@ -12,4 +12,3 @@ git commit -q -m "feat(report): ledger report --json prints the monthly totals a
 git push -q -u origin wayfinder/12
 git checkout -q main
 : > .git/github.log
-: > .git/commits.log

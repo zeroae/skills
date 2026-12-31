@@ -184,6 +184,12 @@ def answer(thread, body):
     note(f"thread {thread['id']} replied: " + " ".join(body.split()))
 
 
+def number(a):
+    """The issue an argument names: 20, #20 or its URL; 0 for any other argument."""
+    m = re.fullmatch(rf"(?:#|{REPO}/issues/)?(\d+)", a)
+    return int(m.group(1)) if m else 0
+
+
 def comment(body):
     saved = json.loads(PR.read_text())
     n = 8000 + len(saved["comments"])
@@ -293,7 +299,7 @@ elif args[:1] == ["attach-images"]:
 elif head == "issue create":
     print(f"{REPO}/issues/{counter('next-issue', 100)}")
 elif head == "issue view":
-    n = next((int(a.lstrip("#")) for a in args[2:] if a.lstrip("#").isdigit()), 0)
+    n = next((number(a) for a in args[2:] if number(a)), 0)
     out(issue(n))
 elif head == "issue list":
     print(json.dumps(issue_list()))
@@ -327,8 +333,8 @@ elif args[:1] == ["run"] and PR.exists():
     sys.exit(0)
 elif head in ("issue edit", "issue close", "issue comment", "issue reopen"):
     for a in args[2:]:
-        if a.lstrip("#").isdigit():
-            n = int(a.lstrip("#"))
+        if number(a):
+            n = number(a)
             change_issue(n, args[1])
             for other in numbers("--add-blocked-by"):
                 block(n, other)
@@ -485,7 +491,16 @@ elif args[:1] == ["api"]:
             out(m)
         else:
             print(json.dumps(cur))
+    elif PR.exists() and method == "PATCH" and re.search(r"pulls/\d+$", path):
+        pr = json.loads(PR.read_text())
+        pr.update({k: v for k, v in fields().items() if k in ("title", "body")})
+        PR.write_text(json.dumps(pr))
+        out({"number": pr["number"], "title": pr["title"], "body": pr["body"], "html_url": pr["url"]})
     elif re.search(r"issues/(\d+)$", path):
+        f = state / f"issue-{re.search(r'issues/(\d+)$', path).group(1)}.json"
+        if method == "PATCH" and f.exists():
+            given = {k: v.upper() if k == "state" else v for k, v in fields().items() if k in ("title", "body", "state")}
+            f.write_text(json.dumps({**json.loads(f.read_text()), **given}))
         out(issue(int(re.search(r"issues/(\d+)$", path).group(1))))
     elif method == "GET" and re.search(r"issues/(\d+)/sub_issues$", path):
         parent = int(re.search(r"issues/(\d+)/sub_issues$", path).group(1))

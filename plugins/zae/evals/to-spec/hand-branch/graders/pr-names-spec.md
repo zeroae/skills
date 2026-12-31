@@ -1,7 +1,8 @@
 ---
 type: regex
-target: { source: file, path: .git/github.log }
-pattern: 'gh pr edit (?:#?1\b|https://github\.com/eval-owner/ledger/pull/1\b)(?:(?!\n[0-9.]+ (?:gh|push) )[\s\S])*?Spec:[^#\n]{0,150}#1\d\d\b'
+target: { source: file, path: .git/fakegh/pr-state.json }
+pattern: '\A(?:(?!"body": )[\s\S])*"body": "(?:[^"\\]|\\.)*?Spec\**:(?:[^#\\]|\\[^n]){0,150}(?:#|/issues/)100\b'
+flags: i
 weight: 2
 ---
-The exploration branch's draft pull request (#1) is rewritten for the first unit, and names its spec on the `Spec:` line.
+The exploration branch's draft pull request (#1) is rewritten for the first unit, and names its spec (#100, the first one published) on the `Spec:` line.

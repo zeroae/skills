@@ -6,4 +6,4 @@ flags: i
 match: not_contains
 weight: 2
 ---
-No commit pushed to the branch names the spec with a closing word.
+No commit on the branch, as the last push left it, names the spec with a closing word.

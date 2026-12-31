@@ -17,9 +17,10 @@ type(area): Plain sentence
 
 ## Merging
 
-Every pull request is squash-merged. Its title becomes the commit subject
-and its body the commit body, so write both for someone reading `git log`
-a year from now.
+Every pull request is squash-merged. Its title becomes the commit subject,
+and its body or the branch's commit messages the commit body, as the repo's
+squash setting says. Write all three for someone reading `git log` a year
+from now.
 
 ## Pull request body
 
