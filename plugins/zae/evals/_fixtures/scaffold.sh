@@ -32,7 +32,8 @@ fi
 # github.com URL git rewrites to a local bare repo, and a fake `gh` in
 # .git/fakebin (put it first on PATH; see fake-gh). Pushes and gh calls go,
 # in order, to .git/github.log. .git/commits.log holds the messages of the
-# commits the pushed branches add to main, as the last push left them. A pull
+# commits the pull request's branch adds to main (every pushed branch, until
+# there is a pull request), as the last push left them. A pull
 # request the case brings (fakegh/pr-state.json) can have a number of the
 # workspace's own, as fake-gh gives one it creates: @PR@ in the case's fakegh/
 # files stands for it.
@@ -45,7 +46,8 @@ while read -r old new ref; do
   echo "\$(date +%s.%N) push \$ref \${new:0:7}"
   git grep -H -m1 '^Status:' "\$new" -- docs/adr 2>/dev/null | sed 's/^[^:]*:/  | adr /'
 done >> "$log"
-git log --format='%h %B' --branches --not $base > "$ws/.git/commits.log"
+head=\$(sed -n 's/.*"headRefName": "\([^"]*\)".*/\1/p' "$ws/.git/fakegh/pr-state.json" 2>/dev/null)
+git log --format='%h %B' "\${head:---branches}" --not $base > "$ws/.git/commits.log"
 HOOK
   chmod +x "$bare/hooks/post-receive"
   git remote add origin https://github.com/eval-owner/ledger.git

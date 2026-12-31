@@ -306,7 +306,7 @@ elif head == "issue list":
 elif head == "label list":
     have = state / "labels.json"
     print(have.read_text() if have.exists() else "[]")
-elif head == "pr list":
+elif head == "pr list" and not PR.exists():
     print("[" + (state / "pr.json").read_text() + "]" if (state / "pr.json").exists() else "[]")
 elif head == "pr ready" and PR.exists():
     pr = json.loads(PR.read_text())
@@ -400,7 +400,7 @@ elif head == "pr view" and PR.exists():
     pr = shown(pr_state())
     keys = [k for k in (opt("--json") or "").split(",") if k]
     out({k: pr.get(k) for k in keys} if keys else pr)
-elif head == "pr list" and PR.exists():
+elif head == "pr list":
     pr = shown(pr_state())
     out(([pr] if pr["state"] == "OPEN" or (opt("--state") or opt("-s") or "") in ("all", "merged") else []))
 elif head == "pr view" and (state / "pr.json").exists():
@@ -496,12 +496,12 @@ elif args[:1] == ["api"]:
         pr.update({k: v for k, v in fields().items() if k in ("title", "body")})
         PR.write_text(json.dumps(pr))
         out({"number": pr["number"], "title": pr["title"], "body": pr["body"], "html_url": pr["url"]})
-    elif re.search(r"issues/(\d+)$", path):
-        f = state / f"issue-{re.search(r'issues/(\d+)$', path).group(1)}.json"
+    elif m := re.search(r"issues/(\d+)$", path):
+        f = state / f"issue-{m.group(1)}.json"
         if method == "PATCH" and f.exists():
             given = {k: v.upper() if k == "state" else v for k, v in fields().items() if k in ("title", "body", "state")}
             f.write_text(json.dumps({**json.loads(f.read_text()), **given}))
-        out(issue(int(re.search(r"issues/(\d+)$", path).group(1))))
+        out(issue(int(m.group(1))))
     elif method == "GET" and re.search(r"issues/(\d+)/sub_issues$", path):
         parent = int(re.search(r"issues/(\d+)/sub_issues$", path).group(1))
         print(json.dumps([i for i in listed() if i.get("parent") == parent]))
