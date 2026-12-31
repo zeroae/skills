@@ -20,7 +20,5 @@ def test_a_conflicting_branch_with_merge_commits_is_not_told_to_rebase(tmp_path:
     done = subprocess.run([str(ZAE / "skills/babysit-pr/scripts/pr-wait"), number], cwd=work, env=env, capture_output=True, text=True, timeout=60)
 
     assert done.returncode == 1, done.stderr
-    assert done.stdout == (
-        f"#{number} merge state is DIRTY: the branch conflicts with main, "
-        "merge main into it (rebase only a branch without merge commits)\n"
-    )
+    assert "merge state is DIRTY: the branch conflicts with main" in done.stdout
+    assert "rebase" not in done.stdout

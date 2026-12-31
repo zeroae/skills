@@ -369,6 +369,9 @@ elif head == "pr merge" and PR.exists():
     if pr["isDraft"]:
         print("GraphQL: Pull Request is still a draft (mergePullRequest)", file=sys.stderr)
         sys.exit(1)
+    if pr["mergeStateStatus"] == "DIRTY":
+        print(f"X Pull request #{pr['number']} is not mergeable: the merge commit cannot be cleanly created.", file=sys.stderr)
+        sys.exit(1)
     want = opt("--match-head-commit")
     if want and not pr["headRefOid"].startswith(want):
         print("GraphQL: Head branch was modified. Review and try the merge again. (mergePullRequest)", file=sys.stderr)
@@ -489,8 +492,11 @@ elif args[:1] == ["api"]:
     elif re.search(r"/compare/", path):
         ends = path.split("/compare/")[1].split("?")[0]
         behind, ahead = (origin("rev-list", "--left-right", "--count", ends).stdout.split() or [0, 0])
+        behind, ahead = int(behind), int(ahead)
         files = origin("diff", "--name-only", ends).stdout.splitlines()
-        out({"behind_by": int(behind), "ahead_by": int(ahead), "files": [{"filename": f} for f in files]})
+        commits = origin("rev-list", "--reverse", ends.replace("...", "..")).stdout.split()
+        out({"status": "diverged" if ahead and behind else "ahead" if ahead else "behind" if behind else "identical",
+             "behind_by": behind, "ahead_by": ahead, "commits": [{"sha": c} for c in commits], "files": [{"filename": f} for f in files]})
     elif path.rstrip("/").endswith("milestones"):
         ms = state / "milestones.json"
         cur = json.loads(ms.read_text()) if ms.exists() else []
