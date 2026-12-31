@@ -35,15 +35,15 @@ The fork starts a project with `antt init`, finds the library and the docs with 
 
 ## The `antt` command
 
-[`bin/antt`](bin/antt) runs the `antt` that is installed on the machine. If there is none, it runs the npm package through `npx`, which fetches it on first use (about 25 MB). Claude Code puts a plugin's `bin/` on its shell's `PATH`, so the agent calls `antt` as a bare command. On Codex and Antigravity, the skill has the agent write `npx -y @zeroae/antt` where the shell has no `antt`.
+[`bin/antt`](bin/antt) prefers a project's local `node_modules/.bin/antt` (walking upward from the working directory), then an `antt` installed on `PATH`, else the npm package through `npx`, which fetches it on first use (about 25 MB). Claude Code puts a plugin's `bin/` on its shell's `PATH`, so the agent calls `antt` as a bare command. On Codex and Antigravity, the skill has the agent use `npx antt` when `node_modules/.bin/antt` exists, or `npx -y @zeroae/antt` otherwise.
 
 For your own shell and for faster starts: `npm install -g @zeroae/antt`.
 
 ## Language server
 
-[`.lsp.json`](.lsp.json) starts `antt lsp --stdio` for `.antt` files in Claude Code: errors and each hole's goal after an edit, hover, go to definition.
+[`.lsp.json`](.lsp.json) starts `antt lsp --stdio` for `.antt` files in Claude Code: errors and each hole's goal after an edit, hover, go to definition. Because [`bin/antt`](bin/antt) checks `node_modules/.bin/antt` first, Claude Code uses a project's pinned `@zeroae/antt` automatically.
 
-In Antigravity and Codex, [`mcp_config.json`](mcp_config.json) (referenced by [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json) and ignored by Claude Code) starts `npx -y @zeroae/antt mcp`, exposing `diagnostics`, `hover` and `definition` over stdio MCP with no extra setup.
+In Antigravity and Codex, [`mcp_config.json`](mcp_config.json) (referenced by [`.codex-plugin/plugin.json`](.codex-plugin/plugin.json) and ignored by Claude Code) starts `npx -y @zeroae/antt mcp`, exposing `diagnostics`, `hover` and `definition` over stdio MCP with no extra setup. Both `antt lsp` and `antt mcp` resolve npm AnTT library packages (such as `@zeroae/antt-distributed`) installed in the project's or monorepo's `node_modules/` per file, without per-repo editor or MCP config changes.
 
 ## Requirements
 

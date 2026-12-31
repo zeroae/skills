@@ -8,17 +8,19 @@ license: Apache-2.0
 
 AnTT is a proof checker: dependent types, Agda-like syntax, a cubical core. A proof is a term. There are no tactic scripts: `rw`, `simp`, `omega` and `grind` are terms that stand where a proof is expected. Lean and Agda habits give wrong text often, so read the tables below before writing. Paths here are relative to the AnTT folder, written `ANTT`: `antt home` prints it.
 
-The checker, its library and its docs come in one npm package. If the shell has no `antt`, write `npx -y @zeroae/antt` in its place. Don't search the disk for AnTT, clone its repository or build it.
+The checker, its library and its docs come in `@zeroae/antt`. When the project has `node_modules/.bin/antt`, run `npx antt` (or `antt` when the plugin's `bin/` is on `PATH`); otherwise write `npx -y @zeroae/antt`. Don't search the disk for AnTT, clone its repository or build it.
 
 ## Project and loop
 
-`antt init demo` starts a library `demo` in the current folder: `antt-project.json`, beside a folder `src/` whose root module is `src/Lib.antt`. `.antt/lib` is a link to the library, which every `antt` command makes and git ignores: commit the project file as it is.
+`antt init demo` starts a library `demo` in the current folder: `antt-project.json`, beside a folder `src/` whose root module is `src/Lib.antt`. `.antt/lib` and `.antt/pkg/<name>` are links that every `antt` command makes and git ignores: commit the project file as it is.
 
 ```json
 {"name": "demo", "mounts": {"std": ".antt/lib", "native": ".antt/lib/native"}, "native-extensions": ["nat"]}
 ```
 
-A file is a module only if its parent names it: `pub mod Foo` in `src/Lib.antt` makes `src/Foo.antt` the module `demo.Foo`. A sibling is imported through the library's name, `from demo.Foo use f`, and sees only what is `pub`. `omega` and `grind` need the extension `nat`. If a check says `cannot mount` at `std` or `native`, the file has an old path: `antt init` sets the two mounts again and keeps the rest of the file.
+A file is a module only if its parent names it: `pub mod Foo` in `src/Lib.antt` makes `src/Foo.antt` the module `demo.Foo`. A sibling is imported through the library's name, `from demo.Foo use f`, and sees only what is `pub`. `omega` and `grind` need the extension `nat`. If a check says `cannot mount` at `std`, `native` or `.antt/pkg/<name>`, run `antt init` (after installing any missing npm library package): it updates those mounts and keeps the rest of the file.
+
+To use an npm AnTT library package (one declaring `"antt"` in `package.json`, such as `@zeroae/antt-distributed`), install it in the project — `npm install --save-dev @zeroae/antt <pkg> && npx antt init` — so `antt-project.json` mounts it in `node_modules/` and `antt lsp` / `antt mcp` resolve it with no extra setup. Without a `package.json`, pass both packages to `npx`: `npx -p @zeroae/antt -p <pkg> antt init` mounts `.antt/pkg/<name>` and needs the same `-p` flags on each `npx` check.
 
 ```
 antt check --allow-holes src/Foo.antt   # while working: goals and errors of one file
@@ -29,7 +31,7 @@ antt nf src/Foo.antt NAME               # evaluate a definition
 antt fmt src/Foo.antt                   # format, sort imports
 ```
 
-Where the `antt` MCP server is available, `diagnostics`, `hover` and `definition` give errors, hole goals, types and definitions directly (with 1-based lines and either `column` or `name`). Finish with `antt check src`.
+Where the `antt` MCP server is available, `diagnostics`, `hover` and `definition` give errors, hole goals, types and definitions directly (with 1-based lines and either `column` or `name`), linking `.antt/lib` and installed `.antt/pkg/` libraries per file. Finish with `antt check src`.
 
 1. Write the signature and `f x y = ?goal`, with the binders on the left. Check, and read the context and the line after `⊢`.
 2. Fill in from the outside, leaving named holes. `{! e !}` tries `e` at a goal; `rw e ?` and `simp L ?` show what is left.
@@ -201,7 +203,7 @@ Try `omega`, then `grind`, before a proof by hand. In an induction, split by cla
 
 ## Finding a lemma
 
-There is no `exact?`. Search the mounted sources, then ask for the type:
+There is no `exact?`. Search the bundled sources (and any library directories in `antt-project.json`'s `mounts`, such as `node_modules/@zeroae/antt-*/src` or `.antt/pkg/*/src`), then ask for the type:
 
 ```
 rg -L -n '^\s*((instance|unfoldable|abbrev|pub) )*\S*append\S*( \{[^}]*\})? :' ANTT/lib/src ANTT/lib/native/src
