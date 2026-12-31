@@ -20,7 +20,7 @@ Communication to and from subagents should be sparse. Communicate primarily thro
 
 ## Steps
 
-1. Read the spec and tickets to understand the task graph. For what their `Source:` lines name, follow "Reading what a `Source:` line names" below, and put that section, word for word, in the brief of every subagent you point to the spec or a ticket, from the explorer to the one that accepts the ADRs.
+1. Read the spec and tickets to understand the task graph. For what their `Source:` lines name, follow "Reading what a `Source:` line names" below, and put that section, word for word, in the brief of every subagent you point to the spec or a ticket, from the explorer to the one that fixes the review's findings.
 
 2. (optional) Use an **exploration subagent** to conduct any exploration required by the tickets - relevant codebase files or external documentation. Ensure the exploration subagent can save files - it should save its markdown notes in a directory outside the repo, accessible by all future subagents. This lets **implementer subagents** focus on implementation rather than exploration.
 

@@ -13,10 +13,10 @@ from pathlib import Path
 THREADS = Path(__file__).parent
 
 
-def message_number(text):
+def positive(text):
     number = int(text)
     if number < 1:
-        raise argparse.ArgumentTypeError("messages are numbered from 1")
+        raise argparse.ArgumentTypeError("must be 1 or more")
     return number
 
 
@@ -41,8 +41,8 @@ def main():
     parser = argparse.ArgumentParser(prog="thread.py", description="Print a T3 thread, or part of one.")
     parser.add_argument("thread", help="a https://t3.example/t/<id> link, or the id")
     parser.add_argument("--search", metavar="WORD", help="only the messages with this word")
-    parser.add_argument("--from", dest="start", type=message_number, default=1, metavar="N", help="first message")
-    parser.add_argument("--count", type=message_number, metavar="M", help="how many messages")
+    parser.add_argument("--from", dest="start", type=positive, default=1, metavar="N", help="first message")
+    parser.add_argument("--count", type=positive, metavar="M", help="how many messages")
     args = parser.parse_args()
     thread_id = args.thread.rstrip("/").rsplit("/", 1)[-1]
     path = THREADS / f"{thread_id}.json"
