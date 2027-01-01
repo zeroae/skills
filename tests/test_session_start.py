@@ -282,10 +282,78 @@ def test_codex_routes_skills_without_claude_tools(repo, machine):
     assert "git-cliff" in text
 
 
-def test_foresight_repo_gets_no_tool_check(repo, machine):
+FORESIGHT = "foresight@foresight-vendored"
+
+
+def speaks(repo: Path) -> bool:
+    """Whether the hook speaks in a repo that lacks a tool. Its guidance and its
+    tool check must agree."""
     (repo / "go.mod").write_text("")
-    machine.enable(repo / ".claude", "foresight@foresight-vendored")
-    assert load_hook().tools(repo) == ""
+    hook = load_hook()
+    guidance, check = hook.context(repo, PLUGIN), hook.tools(repo)
+    assert bool(guidance) == bool(check)
+    return bool(guidance)
+
+
+def test_foresight_repo_gets_no_tool_check(repo, machine):
+    machine.enable(repo / ".claude", FORESIGHT)
+    assert not speaks(repo)
+
+
+def test_foresight_turned_off_in_the_local_settings_lets_the_hook_speak(repo, machine):
+    machine.enable(repo / ".claude", FORESIGHT)
+    machine.enable(repo / ".claude", FORESIGHT, on=False, file="settings.local.json")
+    assert speaks(repo)
+
+
+def test_foresight_turned_on_only_in_the_local_settings_silences_the_hook(repo, machine):
+    machine.enable(repo / ".claude", FORESIGHT, file="settings.local.json")
+    assert not speaks(repo)
+
+
+def test_foresight_in_the_users_own_settings_does_not_silence_the_hook(repo, machine):
+    machine.enable(machine.home, FORESIGHT)
+    assert speaks(repo)
+
+
+@pytest.mark.parametrize("broken", ["{", "[]", '{"enabledPlugins": ["foresight"]}', "\udcff"])
+@pytest.mark.parametrize(
+    "bad, good", [("settings.json", "settings.local.json"), ("settings.local.json", "settings.json")]
+)
+def test_a_broken_settings_file_leaves_the_other_one_counting(repo, machine, broken, bad, good):
+    machine.enable(repo / ".claude", FORESIGHT, file=good)
+    (repo / ".claude" / bad).write_bytes(broken.encode(errors="surrogateescape"))
+    assert not speaks(repo)
+
+
+@pytest.fixture
+def worktree(repo, tmp_path):
+    """A linked worktree of repo."""
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x", cwd=repo)
+    linked = tmp_path / "linked"
+    git("worktree", "add", "-q", str(linked), cwd=repo)
+    return linked
+
+
+# Claude Code keeps a repo's local settings in its main checkout, and still
+# reads a file left in the worktree, below it. The shared file is the worktree's.
+def test_in_a_worktree_the_main_checkouts_local_settings_turn_foresight_off(repo, worktree, machine):
+    machine.enable(worktree / ".claude", FORESIGHT)
+    machine.enable(repo / ".claude", FORESIGHT, on=False, file="settings.local.json")
+    assert speaks(worktree)
+    machine.enable(worktree / ".claude", FORESIGHT, file="settings.local.json")
+    assert speaks(worktree)
+
+
+def test_in_a_worktree_the_main_checkouts_local_settings_turn_foresight_on(repo, worktree, machine):
+    machine.enable(repo / ".claude", FORESIGHT, file="settings.local.json")
+    assert not speaks(worktree)
+
+
+def test_in_a_worktree_its_own_local_settings_count_when_the_main_checkout_has_none(repo, worktree, machine):
+    machine.enable(worktree / ".claude", FORESIGHT)
+    machine.enable(worktree / ".claude", FORESIGHT, on=False, file="settings.local.json")
+    assert speaks(worktree)
 
 
 def test_antigravity_routes_skills_via_inject_steps(repo, machine):

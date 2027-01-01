@@ -97,8 +97,14 @@ command to type and stops, so the work goes through the skill:
 - [`conventions.md`](references/conventions.md): titles, merging, labels and issue types
 
 So no repo needs setting up. A repo with its own `docs/agents/<file>` gets
-that file instead. In Claude Code, enabling foresight in the repo silences
-the hook. Codex and Antigravity ignore Claude settings.
+that file instead.
+
+In Claude Code, enabling foresight in the repo silences the hook, its tool
+check included. The repo's `.claude/settings.json` and
+`.claude/settings.local.json` decide, and the local one wins, so you can turn
+foresight on or off for yourself. In a worktree, the local file is the main
+checkout's, as it is for Claude Code. Foresight enabled in your own user
+settings leaves zae's hook on. Codex and Antigravity ignore Claude settings.
 
 In Claude Code, for each language the hook finds at the repo root
 or one folder down (Rust, Python, TypeScript, Go), it checks that the
