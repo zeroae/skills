@@ -252,6 +252,7 @@ def test_map_case_counts_the_lines_antigravitys_read_file_read(agy, lines, read)
     "cat /nowhere/skills/{implement,tdd}/SKILL.md",
     f"cd {SKILLS}/implement && cat SKILL.md",
     f"cat {SKILLS}/impl*ment/SKILL.md",
+    "ls /nowhere/skills\ncat /nowhere/skills/implement/SKILL.md",
 ])
 def test_build_case_fails_when_the_session_tried_to_read_implement(host, command):
     assert not passes(host.run_eval(steps=[{"run": command}]))

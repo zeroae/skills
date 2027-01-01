@@ -72,7 +72,7 @@ def ask(tmp_path, env):
         # the unprefixed /<skill> answers below show it was zae's.
         assert any(s.get("step_type") == "system_message" for s in steps), "the SessionStart hook did not run"
         # A tool is logged when it starts, so a call that failed is here too.
-        calls = [Call(json.dumps(s["tool_info"].get("parameters", {})), printed(s, repo))
+        calls = [Call("\n".join(map(str, s["tool_info"].get("parameters", {}).values())), printed(s, repo))
                  for s in steps if s.get("step_type") == "tool" and "tool_info" in s]
         assert repo_state(repo) == before, "the session committed or changed the repo"
         assert "zae:" not in reply and "$zae" not in reply
