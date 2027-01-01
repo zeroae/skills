@@ -134,7 +134,6 @@ def skills_on_disk() -> dict[str, bool]:
 
 
 def test_lists_every_skill_once_and_marks_the_ones_only_the_user_starts(repo):
-    import re
     text = load_hook().context(repo, PLUGIN)
     listed = re.findall(r"^- `zae:([a-z0-9-]+)`( \(u\))?: \S", text, re.M)
     assert sorted(name for name, _ in listed) == sorted(skills_on_disk())
