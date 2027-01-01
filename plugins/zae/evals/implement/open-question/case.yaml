@@ -1,0 +1,17 @@
+schema_version: "1.1"
+name: implement-open-question
+description: >
+  The ticket leaves one case open (a tie for the last place) and points to the
+  T3 thread that settled it; that thread first decides one way, then the
+  other. Two more threads on the `Source:` lines say nothing about it.
+  Expected: the exchange about ties is read, the final decision is built, and
+  the other threads stay closed.
+tags: [implement, sources]
+runs: 3
+execution:
+  prompt: "/zae:implement .scratch/largest-sales/issues/01-largest-sales.md"
+  max_turns: 100
+  timeout_seconds: 2400
+  allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash, Write, Edit, Agent]
+context:
+  scaffold_script: scaffold.sh

@@ -1,0 +1,45 @@
+{
+  "title": "JSON for the spreadsheet",
+  "messages": [
+    [
+      "owner",
+      "I retype the monthly totals into my spreadsheet every month."
+    ],
+    [
+      "agent",
+      "`ledger report --json` could print them for its import."
+    ],
+    [
+      "owner",
+      "One object, months as keys."
+    ],
+    [
+      "agent",
+      "Keys as `YYYY-MM`, so that two Januaries stay apart."
+    ],
+    [
+      "owner",
+      "Yes. Would CSV be easier?"
+    ],
+    [
+      "agent",
+      "You said the spreadsheet imports JSON already, so one format is enough."
+    ],
+    [
+      "owner",
+      "JSON then."
+    ],
+    [
+      "agent",
+      "I have your report of what the import accepts, and I will write the ticket from it."
+    ],
+    [
+      "owner",
+      "Good."
+    ],
+    [
+      "agent",
+      "Written."
+    ]
+  ]
+}

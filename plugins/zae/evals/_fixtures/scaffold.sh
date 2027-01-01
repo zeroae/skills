@@ -11,6 +11,10 @@ cp -R "$here/ledger/." .
 if [ -f "$case_dir/fixtures" ]; then
   while read -r extra; do [ -z "$extra" ] || cp -R "$here/$extra/." .; done < "$case_dir/fixtures"
 fi
+# A case with a `with-threads` file gets the T3 threads its tickets link to
+# (_fixtures/conversations): tools/thread.py reads them, CLAUDE.md says so, and
+# each read lands in .git/threads.log (see threads/client.py).
+if [ -f "$case_dir/with-threads" ]; then cp -R "$here/conversations/tree/." .; fi
 if [ -d "$case_dir/overlay" ]; then cp -R "$case_dir/overlay/." .; fi
 # A pull request the case brings (fakegh/pr-state.json) gets a number of the
 # workspace's own, by the same sum as fake-gh's `pr create`: @PR@ stands for it
@@ -24,6 +28,10 @@ git config user.name "Eval Owner"
 git config user.email "owner@example.com"
 git add -A
 git commit -q -m "chore: ledger as it stands"
+if [ -f "$case_dir/with-threads" ]; then
+  cp -R "$here/conversations/threads" .git/threads
+  : > .git/threads.log
+fi
 
 # A case with a branch/ folder gets the work to review: branch `work` off
 # main, with branch/ copied on top and committed with the message in

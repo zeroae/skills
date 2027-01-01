@@ -1,0 +1,45 @@
+{
+  "title": "Ideas for the importer",
+  "messages": [
+    [
+      "owner",
+      "The bank changed its export again. What would a sturdier importer look like?"
+    ],
+    [
+      "agent",
+      "A column map per bank, kept in a small config file."
+    ],
+    [
+      "owner",
+      "I have two banks. Would I write the map by hand?"
+    ],
+    [
+      "agent",
+      "Once each. We could also guess it from the header row."
+    ],
+    [
+      "owner",
+      "Guessing worries me."
+    ],
+    [
+      "agent",
+      "Then by hand, with an error that names the column it could not find."
+    ],
+    [
+      "owner",
+      "Let me collect a few exports first."
+    ],
+    [
+      "agent",
+      "I will leave it as an idea until you have them."
+    ],
+    [
+      "owner",
+      "Yes, park it."
+    ],
+    [
+      "agent",
+      "Parked."
+    ]
+  ]
+}

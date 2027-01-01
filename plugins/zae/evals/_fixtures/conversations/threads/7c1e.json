@@ -1,0 +1,61 @@
+{
+  "title": "Planning the year-end report options",
+  "messages": [
+    [
+      "owner",
+      "I close the books for a year in January and the report mixes everything up. What could we add?"
+    ],
+    [
+      "agent",
+      "Three options: a `--year` filter, a `--from`/`--to` date range, or one file per year."
+    ],
+    [
+      "owner",
+      "A range sounds flexible."
+    ],
+    [
+      "agent",
+      "It is, and it needs decisions on open ends, bad order and time zones. A year filter needs none of them."
+    ],
+    [
+      "owner",
+      "Could it also print a grand total line at the bottom?"
+    ],
+    [
+      "agent",
+      "It could: `total  sales ...  refunds ...`. That changes what the text output looks like for every script that reads it."
+    ],
+    [
+      "owner",
+      "Hm, one of my scripts does. Leave the total out."
+    ],
+    [
+      "agent",
+      "Then: `--year YYYY`, nothing else. A year with no entries?"
+    ],
+    [
+      "owner",
+      "Print nothing. No error."
+    ],
+    [
+      "agent",
+      "I will write that into the spec."
+    ],
+    [
+      "owner",
+      "Also think about fiscal years some day, ours may move to July."
+    ],
+    [
+      "agent",
+      "Noted as later work, outside this spec."
+    ],
+    [
+      "owner",
+      "Good. Write it up."
+    ],
+    [
+      "agent",
+      "Done: the spec and its ticket are in .scratch/."
+    ]
+  ]
+}

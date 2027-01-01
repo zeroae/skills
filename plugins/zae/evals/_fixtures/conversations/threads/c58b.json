@@ -1,0 +1,45 @@
+{
+  "title": "Splitting the processor's fee",
+  "messages": [
+    [
+      "owner",
+      "The card processor takes one fee a month and I want each currency to carry its part."
+    ],
+    [
+      "agent",
+      "Largest remainder does it: whole cents, and the parts add up to the fee."
+    ],
+    [
+      "owner",
+      "Can a small currency end up with zero?"
+    ],
+    [
+      "agent",
+      "It can. There is a condition that rules it out; I think it is that there are at least as many cents as currencies."
+    ],
+    [
+      "owner",
+      "Is that enough?"
+    ],
+    [
+      "agent",
+      "Not sure from memory. The paper has it as a theorem, so the note should take it from there."
+    ],
+    [
+      "owner",
+      "Then write the note before any code."
+    ],
+    [
+      "agent",
+      "I will make a ticket for the note."
+    ],
+    [
+      "owner",
+      "And keep the paper in the repo."
+    ],
+    [
+      "agent",
+      "It is in docs/papers/."
+    ]
+  ]
+}

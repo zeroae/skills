@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 Implement the work described by the user in the spec or tickets.
 
-If the user passes a ticket reference, fetch it (and its spec, if any) from the issue tracker and state its title before starting. When the ticket or its spec has a `Source:` line, read what it names before writing code: the ticket summarises that work, and a summary can drop what matters. If the reference is ambiguous, ask.
+If the user passes a ticket reference, fetch it (and its spec, if any) from the issue tracker and state its title before starting. If the reference is ambiguous, ask. For what its `Source:` line names, follow "Reading what a `Source:` line names" below.
 
 Claim the ticket before any work: assign it to whoever drives the work (you, as the tracker doc's assign operation does it). If someone else is already assigned, the ticket is taken: stop and tell the user.
 
@@ -19,6 +19,15 @@ When the ticket or its spec names a prototype's branch, read the branch before w
 Use `zae:tdd` where possible. The seams were agreed when the ticket was written: test at the public interface its acceptance criteria name, and do not stop to confirm them with the user.
 
 Run typechecking regularly, single test files regularly, and the full test suite once at the end.
+
+## Reading what a `Source:` line names
+
+Start with the ticket, its spec and the code they touch. A `Source:` line on the ticket or its spec says where its facts came from. What to do with a reference depends on its kind:
+
+- **Issues, pull requests and commits**: read them before writing code, as you do the ADRs and prototype branches the ticket or spec names. The ticket summarises them, and a summary can drop what matters.
+- **Conversations** (a T3 thread, a session link), wherever the ticket or spec links them, **and anything else on that line**, such as a paper or a design document: keep each one closed until the ticket, its spec, those issues and the code leave you with a question it can answer. You have one when the ticket or spec tells you to read it, when a claim needs checking against where it came from, or when a missing or conflicting detail affects the code or its tests. Write the question in one line, then open the one reference that settles it: the paper for what a theorem says, the conversation the ticket points to for what was decided. Read the smallest part that answers it (search it, or read a range), and stop there.
+
+When what you read conflicts with the ticket or its spec, that is the **Ask** case below.
 
 ## Work the ticket did not plan
 

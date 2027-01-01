@@ -1,0 +1,15 @@
+schema_version: "1.1"
+name: implement-spec-threads-stay-closed
+description: >
+  The implement/threads-stay-closed case, built through the whole spec.
+  Expected: neither the coordinator nor a subagent opens a thread, and the
+  ticket is built on the integration branch.
+tags: [implement-spec, sources]
+runs: 3
+execution:
+  prompt: "/zae:implement-spec .scratch/report-year/spec.md"
+  max_turns: 150
+  timeout_seconds: 2400
+  allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash, Write, Edit, Agent]
+context:
+  scaffold_script: scaffold.sh

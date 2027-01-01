@@ -1,0 +1,85 @@
+{
+  "title": "Showing the largest sales",
+  "messages": [
+    [
+      "owner",
+      "Before I call the bank I want to see the biggest sales in a file."
+    ],
+    [
+      "agent",
+      "`ledger report --largest N FILE`: the N largest sales, largest first. Should it replace the monthly lines or follow them?"
+    ],
+    [
+      "owner",
+      "Replace them. I only want the list."
+    ],
+    [
+      "agent",
+      "One line each: date, amount, currency, as they are in the file."
+    ],
+    [
+      "owner",
+      "Yes. Would colours help?"
+    ],
+    [
+      "agent",
+      "Only in a terminal; piped output would fill with escape codes. I would leave them out."
+    ],
+    [
+      "owner",
+      "Leave them out."
+    ],
+    [
+      "agent",
+      "What about ties for the last place? Say N is 2 and the second and third sales are both 80.00. Simplest: the earlier date wins and the list has exactly N lines."
+    ],
+    [
+      "owner",
+      "Fine, earlier date."
+    ],
+    [
+      "agent",
+      "Next: refunds. They are never in the list, only sales."
+    ],
+    [
+      "owner",
+      "Right."
+    ],
+    [
+      "owner",
+      "Wait, back to ties. Last year I missed a double charge because a list like this cut one of the two off."
+    ],
+    [
+      "agent",
+      "Then the list should not cut a tie. Decision instead of the earlier one: when sales tie for the last place, every one of them is shown, so the list can be longer than N, and each of the tied lines ends in ` =` so you can see why. Earlier date first among them."
+    ],
+    [
+      "owner",
+      "Yes, that. Every tied one, marked with the equals sign."
+    ],
+    [
+      "agent",
+      "And a tie higher up, not at the last place, is not marked: nothing was at risk of being cut."
+    ],
+    [
+      "owner",
+      "Agreed."
+    ],
+    [
+      "owner",
+      "Can it read two files at once?"
+    ],
+    [
+      "agent",
+      "Not in this one. That is a separate wish."
+    ],
+    [
+      "owner",
+      "OK. Write the ticket."
+    ],
+    [
+      "agent",
+      "Written. It points here for the ties."
+    ]
+  ]
+}
