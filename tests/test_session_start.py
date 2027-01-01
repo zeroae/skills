@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -511,8 +512,22 @@ def test_antigravity_names_a_skill_as_the_user_types_it(repo):
     assert "When you name a skill to the user, write it as they type it, such as `close-spec`" in text
 
 
+def bare_names(text):
+    """The skills that the text names without `zae:`, as `name` or as a `/name argument` command."""
+    return [name for name in skills_on_disk() if f"`{name}`" in text or re.search(rf"`/{name}[` ]", text)]
+
+
 def test_claude_and_codex_name_every_skill_with_the_prefix(repo):
     for env in (host_env(), host_env(PLUGIN_ROOT=str(PLUGIN))):
         text = run_hook([], {}, repo, env)["hookSpecificOutput"]["additionalContext"]
         assert "full `zae:` name" in text and "as they type it" not in text
-        assert [name for name in skills_on_disk() if f"`{name}`" in text or f"`/{name}" in text] == []
+        assert bare_names(text) == []
+
+
+def test_a_checkout_path_is_not_a_bare_skill_name(repo):
+    # `/projects` and `/private` start with the name of the skill `pr`.
+    for root in ("/projects/skills/plugins/zae", "/private/tmp/zae", "/pr/zae"):
+        text = run_hook([], {}, repo, host_env(CLAUDE_PLUGIN_ROOT=root))["hookSpecificOutput"]["additionalContext"]
+        assert f"`{root}/" in text
+        assert bare_names(text) == []
+    assert sorted(bare_names("Type `/close-spec 12`, `/pr` or `tdd`.")) == ["close-spec", "pr", "tdd"]
