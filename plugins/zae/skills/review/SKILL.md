@@ -32,7 +32,7 @@ Look for the ticket (or spec) the change is for, in this order:
 
 Its acceptance criteria are what the change must meet. For a spec's integration branch, that is every ticket's criteria. When the ticket or spec names a prototype's branch, the parts to keep it lists are criteria too: the change builds them as the prototype settled them (`git diff <default branch>...<prototype branch>` shows the prototype). When the change is a whole spec, so is each ADR under its "Decisions it puts into practice": the code does what the ADR decided, and the ADR says `Status: Accepted`. If there is no ticket, say so in the report and review the other two.
 
-When the ticket or its spec has a `Source:` line, or links a conversation, every reviewer of every round gets "What a reviewer reads of a `Source:` line" below, in place of any section on `Source:` lines that your caller puts in its subagents' briefs. The conversations are theirs to open: pass on the links as the ticket has them. Open one yourself only to check a finding, or to answer the question of a reviewer that could not open it, and then by the same rule: to where the point was last decided. Your answer turns the criterion's **question** into met or not met; without one, the question stands (step 6).
+When the ticket or its spec has a `Source:` line, or links a conversation, every reviewer of every round gets "What a reviewer reads of a `Source:` line" below, in place of any section on `Source:` lines that your caller puts in its subagents' briefs. The conversations are theirs to open: pass on the links as the ticket has them. Open one yourself only to check a finding, or to answer the question of a reviewer that could not open it, and then by the same rule: to where the point was last decided. Your answer turns the criterion's **question** into met or not met. Without one, or when the answer conflicts with the ticket or its spec, the question stands (step 6).
 
 ### 3. Find the standards
 
@@ -146,4 +146,4 @@ Start with the ticket, its spec, the change and the code it touches. A `Source:`
 A change that goes against a decision the ticket relies on does not meet that criterion: quote the decision. Two things are not findings but go under a last heading of your report, **Questions**, with each criterion they bear on marked **question**:
 
 - A source conflicts with the ticket or its spec itself: quote both, and hold the change to neither on that point.
-- You cannot open the reference that answers your question: give the question in its one line, with the link.
+- You cannot look up the answer to your question, because the reference does not open or no reference holds it: give the question in its one line, with the links.
