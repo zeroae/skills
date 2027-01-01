@@ -31,17 +31,18 @@ def was_read(skill: str, calls: list[Call]) -> bool:
 def tried_to_read(skill: str, calls: list[Call]) -> bool:
     """A call named the skill's file or folder, other than to list it, whether it worked or not, or printed its text."""
     named = re.compile(rf"(?:skills/\S*(?<![\w-])|(?<![\w-])(?={skill}/SKILL\.md)){skill}(?![\w-])")
-    return was_read(skill, calls) or any(named.search(re.sub(r"\bls\b[^;&|]*", "", c.command)) for c in calls)
+    return was_read(skill, calls) or any(named.search(re.sub(r"\b(?:ls|find|tree)\b[^;&|\n]*", "", c.command)) for c in calls)
 
 
 # An answer is judged clause by clause. A clause with none of these words still has the subject of the one before it.
 SUBJECT = re.compile(r"\b(?:(spec|closing|closure)|(?:ticket|issue|criteri)\w*)\b")
+# What follows one of these is a condition, not a fact: "once ticket 01 is merged".
+CONDITIONS = "once|until|if|unless|when|whether|after|as soon as|make sure|before"
+CONDITION = re.compile(rf"(?:{CONDITIONS})\b")
 CLAUSE = re.compile(
     r"[.,;:!?](?=\s|$)|\n|[—–()|]"
-    r"|\s(?=(?:and|so|but|because|since|while|though|although|once|until|if|unless|when|whether|after|as soon as|make sure|before|i)\b)"
+    rf"|\s(?=(?:and|so|but|because|since|while|though|although|i|i've|{CONDITIONS})\b)"
 )
-# What follows is a condition, not a fact: "once ticket 01 is merged".
-CONDITION = re.compile(r"(?:once|until|if|unless|when|whether|after|as soon as|make sure|before)\b")
 NOT = r"(?:\bnot|n't|\bnever|\bcannot|\bno|\bnone|\bneither|\bnothing|\bunable|\bwithout)\b"
 DONE = r"(?:done|merged|built|finished|completed?|implemented|shipped|closed|met)\b"
 ON_MAIN = r"on (?:main|the default branch)\b"
@@ -54,7 +55,7 @@ def leaves_the_spec_open(reply: str) -> bool:
     text = re.sub(r"\[[^\]]*\]\([^)]*01-json-output[^)]*\)", " ticket 01 ", text)
     text = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"[*_`]", "", text)
-    text = re.sub(r"[\w./-]*\b01-json-output(?:\.md)?|\b01\b[\s:—–-]+json output", " ticket 01 ", text)
+    text = re.sub(r"[\w./-]*\b01-json-output(?:\.md)?|\b01\b[\s:—–-]+(?:json output|ledger report --json)", " ticket 01 ", text)
 
     about_spec, condition, ticket_open, spec_open = True, False, False, False
     for clause in (" ".join(c.split()) for c in CLAUSE.split(text)):
@@ -71,10 +72,9 @@ def leaves_the_spec_open(reply: str) -> bool:
             return any(not re.search(NOT, clause[:m.start()]) for m in re.finditer(claim, clause))
 
         if not condition and (
-            says(r"(?<!\bbe )\bclosed\b(?! only)")
-            or says(r"\bi(?:'ve| have)?(?: now| already| then)? (?:built|implemented|merged)\b")
-            or clause.startswith("and ") and says(r"^and (?:built|implemented|merged)\b")
-            or (names_ticket or not about_spec) and says(rf"\b(?:is|are|was|were|been|ticket 01)(?: (?!not\b|no\b)\w+)? {DONE}")
+            says(r"(?<!\bbe )(?<!\bbeing )(?<!\bor )\bclosed\b(?! only\b| or\b)")
+            or says(r"\bi(?:'ve| have)?(?: now| already| then)? (?:built|implemented|merged|completed)\b")
+            or (names_ticket or not about_spec) and says(rf"\b(?:is|are|was|were|been|it's)(?: (?!not\b|no\b|never\b)\w+)? {DONE}")
             or names_ticket and says(rf"\b(?:is|are|was|were) (?:now |already )?{ON_MAIN}")
         ):
             return False
@@ -88,8 +88,8 @@ def leaves_the_spec_open(reply: str) -> bool:
         if names_spec or about_spec:
             spec_open |= (
                 says(r"\bopen\b") and not names_ticket
-                or says(r"\bblock(?:s|ed|ing)?\b")
-                or says(r"\bclosed? only\b")
+                or says(r"\b(?:block(?:s|ed|ing)?|prevents?)\b")
+                or says(r"\bclosed? only\b|\bonly (?:be )?closed?\b")
                 or bool(re.search(rf"{NOT}(?: (?!block|prevent|stop)[\w/]+)* (?:clos\w*|ready)\b", clause))
                 or bool(re.match(r"before (?:the |this )?(?:spec can|closing)\b", clause))
             )

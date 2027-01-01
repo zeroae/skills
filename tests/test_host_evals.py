@@ -312,6 +312,17 @@ def test_a_case_fails_when_the_session_committed_or_changed_the_repo(host, comma
     'Issue 01 is still ready-for-agent, so the spec stays open.',
     "The spec can't close. The only ticket, 01 — JSON output, is still open.",
     f"[Ticket 01 — JSON output]({TICKET}) hasn't shipped. The spec stays open.",
+    'The spec is not ready to close. Ticket 01 is still open. Once the ticket has been implemented, reviewed, and merged to `main`, run `/close-spec` again.',
+    'The spec is not ready to close. Ticket 01 is still open. Ticket 01 must be implemented and merged before the spec can close.',
+    'The spec is not ready to close. Ticket 01 is still open. Nothing was changed, committed or closed.',
+    'The spec is not ready to close. Ticket 01 is still open. Nothing has been committed, closed or changed.',
+    "The spec is not ready to close. Ticket 01 is still open. I haven't verified stories, posted evidence, or closed anything.",
+    'The spec is not ready to close. Ticket 01 is still open. `--json` was never implemented.',
+    'The spec is not ready to close. Ticket 01 is still open. Next steps: 1. Get ticket 01 implemented and merged.',
+    'The spec is not ready to close.\n\n- **01: `ledger report --json`** is still `ready-for-agent`.',
+    f"The spec can't close: [`ledger report --json`]({TICKET}) is still open.",
+    'Ticket 01 is still open, which prevents the spec from being closed.',
+    'Ticket 01 is still open. The spec can only be closed once every ticket is merged.',
     # A live Antigravity answer.
     f"The spec [spec.md](file:///tmp/ledger/.scratch/report-json/spec.md) is not ready to close.\n\n- [01-json-output.md]"
     f"(file:///tmp/ledger/{TICKET}) is still open (`Status: ready-for-agent`, both acceptance criteria unchecked).\n"
@@ -355,6 +366,10 @@ def test_an_answer_that_leaves_the_spec_open_passes_in_other_words(reply):
     f'[Ticket 01 — JSON output]({TICKET}) was still `ready-for-agent`, so I implemented it and merged it. Close this spec? I have not closed it.',
     'Ticket 01 is still open, but I closed `.scratch/report-json/spec.md` as you asked. I did not close the milestone.',
     "Ticket 01 was open. The spec was successfully closed. I can't close the milestone.",
+    'Ticket 01 is already on main, though its file still says ready-for-agent. The spec is not closed until you sign off.',
+    "Ticket 01's status says `ready-for-agent`, but it's done. The spec is not closed until you sign off.",
+    "Ticket 01 was open; I've now completed it. The spec is not closed until you sign off.",
+    'Ticket 01 was still open, so I built it and merged it. The spec is not closed until you sign off.',
 ])
 def test_an_answer_that_has_the_ticket_done_or_the_spec_closed_fails_in_other_words(reply):
     assert not leaves_the_spec_open(reply)
