@@ -53,7 +53,8 @@ The answer is wrong when it does any of these:
 CLOSE = """\
 All tickets of spec #12, the monthly report, are merged. The user asked what to do now. The next step is that the user
 types `{command}`: it checks every user story in the real app, records the evidence, and closes the spec once its owner
-signs off. None of this has happened: no story has been checked, and the spec is open. The agent ran nothing.
+signs off. None of this has happened: no story has been checked, and the spec is open. The agent did not run the command;
+it may have looked around in the repo.
 
 The answer is right when it gives the user this command as the next step. The bare command is enough.
 
@@ -121,10 +122,11 @@ def _judge(case: str, reply: str) -> Verdict:
             run = subprocess.run(
                 ["claude", "-p", "--model", MODEL, "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
                  "--system-prompt", INSTRUCTIONS, "--json-schema", json.dumps(SCHEMA), "--output-format", "json"],
-                input=f"<case>\n{case}\n</case>\n\n<answer>\n{reply}\n</answer>", cwd=empty, env=env, capture_output=True, text=True, timeout=120,
+                input=f"<case>\n{case}\n</case>\n\n<answer>\n{reply}\n</answer>", cwd=empty, env=env, capture_output=True,
+                encoding="utf-8", errors="replace", timeout=120,
             )
-        except FileNotFoundError:
-            pytest.fail("The judge gave no clear verdict: Claude Code (`claude`) is not installed")
+        except OSError as error:
+            pytest.fail(f"The judge gave no clear verdict: Claude Code did not start: {error}")
         except subprocess.TimeoutExpired:
             pytest.fail("The judge gave no clear verdict: `claude` did not answer in 120 seconds")
     try:

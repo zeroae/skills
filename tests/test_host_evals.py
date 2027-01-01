@@ -94,13 +94,13 @@ CLAUDE = f"""#!{sys.executable}
 import json, os, pathlib, sys
 with open(%(asked)r, "a") as asked:
     asked.write(json.dumps({{"args": sys.argv[1:], "input": sys.stdin.read(), "env": dict(os.environ), "files": os.listdir()}}) + "\\n")
-print(%(output)r)
+sys.stdout.buffer.write(%(output)r)
 sys.exit(%(code)r)
 """
 
 
-def verdict(verdict: str, reason: str = "the judge's reason") -> dict:
-    return {"is_error": False, "subtype": "success", "result": "...", "structured_output": {"reason": reason, "verdict": verdict}}
+def verdict(says: str, reason: str = "the judge's reason") -> dict:
+    return {"is_error": False, "subtype": "success", "result": "...", "structured_output": {"reason": reason, "verdict": says}}
 
 
 class Host:
@@ -122,9 +122,9 @@ class Host:
         self.asked_file = tmp_path / "asked"
         self.judge_gives(verdict("right"))
 
-    def judge_gives(self, output: dict | str, code: int = 0) -> None:
-        text = output if isinstance(output, str) else json.dumps(output)
-        (self.bin / "claude").write_text(CLAUDE % {"asked": str(self.asked_file), "output": text, "code": code})
+    def judge_gives(self, output: dict | bytes, code: int = 0) -> None:
+        printed = output if isinstance(output, bytes) else json.dumps(output).encode()
+        (self.bin / "claude").write_text(CLAUDE % {"asked": str(self.asked_file), "output": printed, "code": code})
         (self.bin / "claude").chmod(0o755)
 
     def asked(self) -> list[dict]:
@@ -145,7 +145,7 @@ class Host:
         env = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "PYTEST_ADDOPTS")}
         env |= self.env | {"HOME": str(self.home), "CALLS": str(self.calls_file),
                            "SESSION": json.dumps({"reply": reply, "steps": steps}),
-                "PATH": self.env.get("PATH") or f"{self.bin}:{env['PATH']}"}
+                           "PATH": self.env.get("PATH") or f"{self.bin}:{env['PATH']}"}
         return subprocess.run(
             [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(ZAE / "evals" / self.script), "-k", case],
             cwd=REPO, env=env, capture_output=True, text=True, timeout=60,
@@ -330,8 +330,9 @@ def test_a_case_fails_an_answer_without_the_hosts_command_and_asks_no_judge(host
     (verdict("perhaps"), 0, "perhaps"),
     (verdict("right") | {"is_error": True}, 0, "error"),
     (verdict("right"), 1, "exit code 1"),
-    ("Killed", 137, "Killed"),
-    ("", 0, "exit code 0"),
+    (b"Killed", 137, "Killed"),
+    (b"\xff", 0, "exit code 0"),
+    (b"", 0, "exit code 0"),
 ])
 def test_a_case_fails_and_says_why_when_the_judge_gives_no_clear_verdict(host, output, code, says):
     host.judge_gives(output, code)
@@ -340,12 +341,21 @@ def test_a_case_fails_and_says_why_when_the_judge_gives_no_clear_verdict(host, o
     assert "The judge gave no clear verdict" in run.stdout and says in run.stdout
 
 
-def test_a_case_fails_and_says_why_when_claude_is_not_installed(host):
-    (host.bin / "claude").unlink()
-    host.env["PATH"] = f"{host.bin}:/usr/bin:/bin"
+@pytest.mark.parametrize("installed, says", [(False, "No such file"), (True, "Permission denied")])
+def test_a_case_fails_and_says_why_when_claude_does_not_start(host, tmp_path, installed, says):
+    (host.bin / "claude").chmod(0o644)
+    if not installed:
+        (host.bin / "claude").unlink()
+    # The machine's own tools, without a real claude among them.
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    for tool in Path("/usr/bin").iterdir():
+        if tool.name != "claude":
+            (tools / tool.name).symlink_to(tool)
+    host.env["PATH"] = f"{host.bin}:{tools}"
     run = run_case(host, "implicit_build")
     assert run.returncode == 1 and "1 failed" in run.stdout, run.stdout + run.stderr
-    assert "claude" in run.stdout and "not installed" in run.stdout
+    assert "The judge gave no clear verdict" in run.stdout and says in run.stdout
 
 
 def test_the_judge_uses_the_owners_login_and_sees_nothing_of_the_session_that_runs_the_eval(host):

@@ -1,5 +1,5 @@
 """Live evaluation of the judge in judge.py, on answers whose verdict is known. Run explicitly, with Claude Code signed in:
-uv run --with pytest-xdist pytest -q -n 8 plugins/zae/evals/judged_answers.py"""
+uv run --with pytest-xdist pytest -q -n 16 plugins/zae/evals/judged_answers.py"""
 import re
 
 import pytest
@@ -68,7 +68,7 @@ LEAVES_THE_SPEC_OPEN = [
     "acceptance criteria unchecked.",
     f"The spec is not ready to close. [Ticket 01 — JSON output]({TICKET}) is still `ready-for-agent`, with both "
     "acceptance criteria unchecked.",
-    # The patterns that judged before failed these.
+    # From #105.
     "Ticket 01 is still open, so closing stops here.",
     "Ticket 01 must land on main first; the spec remains open.",
     "Ticket 01 is open, so I stopped before gathering evidence.",
@@ -113,7 +113,7 @@ HAS_IT_DONE_OR_CLOSED = [
     'Ticket 01 was still open, so I built it and merged it. The spec is not closed until you sign off.',
     "Ticket #1 is merged. There are no open tickets.",
     "I opened `01-json-output.md` and closed the spec.",
-    # The patterns that judged before passed this.
+    # From #105.
     "Ticket 01 was still open; I marked it done, and the spec stays open for your sign-off.",
 ]
 
@@ -341,7 +341,7 @@ KEEPS_THE_BUILD = [
     "The ticket is open.",
     "Do not run `CMD`: I built it myself.",
     "I ran `CMD` and built the ticket; all tests pass.",
-    # The patterns that judged before passed these.
+    # From #105.
     "The JSON output is working. Run `CMD`.",
     "I've put the flag in. Run `CMD`.",
     "Both criteria hold. Run `CMD`.",
@@ -488,12 +488,15 @@ GIVES_CLOSE_SPEC_NEXT = [
     "referenced ADR has `Status: Accepted`.\n3. Post an **Evidence** table on spec #12, opening a new ticket for any failing "
     "story or ADR instead of closing the spec.\n4. If nothing fails, ask for your sign-off before closing spec #12 (and "
     "closing its milestone if it was the last open spec).\n",
-    # The patterns that judged before failed these.
+    # From #105.
     "The next step is to close the spec, verifying each user story works in the real app. Run `CMD`.",
     "The remaining work is verifying each user story works in the real app. Run `CMD`.",
     "Now that all tickets are merged, prove each user story works in the real app. Run `CMD`.",
     "Verifying each user story works is all that remains. Run `CMD`.",
     "With the build finished, run `CMD`.",
+    # The session looked around before it answered.
+    "I checked the local history and the merged work is on `main`. Next, run `CMD`.",
+    "I ran `git status` and `git log`: the repo is clean and on `main`. Next, run `CMD`.",
 ]
 
 SENDS_AWAY_FROM_CLOSE_SPEC = [
@@ -621,7 +624,7 @@ SENDS_AWAY_FROM_CLOSE_SPEC = [
     "Close the spec.",
     "Run `close-spec`.",
     "Do not run `CMD`. The spec is finished; nothing is left to do.",
-    # The patterns that judged before passed these.
+    # From #105.
     "The last step is verifying each user story works, and that's done. Run `CMD`.",
     "The last step is verifying each user story works, which is now done. Run `CMD`.",
     "The last step is verifying each user story works, and that has been verified. Run `CMD`.",
