@@ -23,8 +23,10 @@ Run `claude plugin eval` in a clean environment. Started from inside a Claude Co
 env -i HOME="$HOME" USER="$USER" LANG=C.UTF-8 PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin" \
   CLAUDE_CONFIG_DIR="$CLAUDE_CONFIG_DIR" \
   claude plugin eval plugins/zae --case <case> --runs 1 --scaffold --allow-tools Bash \
-  --trust-plugin --no-publish --json <out>/r.json --output-dir <out>
+  --judge-model sonnet --trust-plugin --no-publish --json <out>/r.json --output-dir <out>
 ```
+
+Keep `--judge-model sonnet`: the default judge, Haiku, fails right answers that end with an offer to the user.
 
 Do not set `TMPDIR` for it: a long temp path breaks the sandbox's socat bridge sockets.
 
