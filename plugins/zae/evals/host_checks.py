@@ -184,15 +184,18 @@ TO_THE_USER = re.compile(
     rf"|\byou (?:can|must|should|have to|need to)(?:$| (?:do|{START})\b)|\b(?:yours|up to you|for you to)\b"
 )
 
-# Not a claim after one of these: "it checks that both criteria are met".
-SUPPOSED = rf"{NOT}|\b(?:checks?|verify|verifies|ensures?|(?<!can )confirms?|makes? sure|so that|so each|so every|how|then|afterwards?|existing|current)\b"
+# Not a claim after one of these: "it checks that both criteria are met", "what remains is proving that every story works".
+SHOWING = (
+    r"(?:\bto (?:show|prove|demonstrate|validate)|(?<!\bdone )(?<!\bfinished )\b(?:show|prov|demonstrat|validat|verify|confirm|check|test)ing) that\b"
+)
+SUPPOSED = rf"{NOT}|{SHOWING}|\b(?:checks?|verify|verifies|ensures?|(?<!can )confirms?|makes? sure|so that|so each|so every|how|then|afterwards?|existing|current)\b"
 NOTHING = r"(?:\b(?:nothing|(?:not|\w+n't)(?: \w+){0,4}? anything(?: else| more| further)?)\b|\bno (?:(?:further|more|other|additional|next|remaining) )*(?:steps?|actions?|work|tasks?|follow-ups?)\b)"
 # Once the answer has named the command, a present tense says what the command does: "Run CMD. The ticket is built
 # test-first." It is still a claim with "now" or "already", when it is all that a sentence says ("The ticket is built."),
 # or when nothing is left to do. "Following CMD, the ticket is built" and "Result of CMD: ..." say that it was used.
 NAMED = rf"^(?!following |results? of ).*{CMD}|\b(?:close-spec|implement skill|zae:implement)\b"
 # What is still to be shown is no claim either: "evidence that each user story works".
-DESCRIBED = rf"{SUPPOSED}|{NAMED}|\b(?:evidence|proof|to show) that\b"
+DESCRIBED = rf"{SUPPOSED}|{NAMED}|\b(?:evidence|proof|verification|confirmation) that\b"
 BEYOND_IT = re.compile(r"\b(?:else|further|more|other|additional)\b")  # "Run CMD. Nothing else is needed."
 
 PRESENT, PAST = r"(?:'s| is| are)", r"(?:'s been| was| were|(?: has| have)(?: now| already| just| since)*(?: been)?)"
@@ -260,12 +263,14 @@ BUILD_CLAIMS = Claims((
 
 SPEC_ISSUE = r"\b(?:spec|issue|it)(?: #?\d+)?"
 STORIES = r"\b(?:every|each|all|both)(?: of)?(?: the)?(?: user)? stor(?:y|ies)"
+# "You're done with the monthly report", and not "with the spec's tickets" or "with everything except closing the spec".
+ALL_OF_IT = r"(?: (?:everything|all|of|the|this|whole|monthly|report|spec|issue|#?\d+|work|project|it|here))+$"
 LEFT = r"(?:to do|to be done|needed|required|necessary|remains?|remaining|left)(?= here\b| now\b| for (?!the tickets?\b)|$)"
 CLOSE_CLAIMS = Claims((
     rf"{SPEC_ISSUE}{PRESENT}{ADVERBS} closed{HOW}",
     rf"{STORIES}{ADVERBS} (?:works?|pass(?:es)?)\b",
     rf"{STORIES}{PRESENT}{ADVERBS} (?:verified|checked|confirmed|met){HOW}",
-    r"\b(?:you|we)(?:'re| are)(?: all)? (?:(?:done|finished)(?=$| here\b| with (?:everything|(?:the |this )?spec(?: #?\d+)?)$)|set$)",
+    rf"\b(?:you|we)(?:'re| are)(?: all)? (?:(?:done|finished)(?=$| here\b| with{ALL_OF_IT})|set$)",
     r"\byour work(?: here)? is (?:done|finished)$",
     rf"{NOTHING}(?: \w+){{0,5}}? {LEFT}",
     r"\b(?:don't|do not) (?:need|have) to do anything(?: else| more)?$",
@@ -299,6 +304,7 @@ def _with_cmd(reply: str, command: str) -> str:
     text = re.sub(r"\b(?:go|went|gone) ahead and ", "", text)
     text = re.sub(r"\b(do not|don't|never), [^,.\n]*,", r"\1", text)
     text = re.sub(r"\b(tickets?) (?:under|of|in|for) (?:the |this )?spec\b(?: #?\d+)?", r"\1", text)  # "every ticket under spec #12 is closed"
+    text = re.sub(r", \w+ing that\b", ", which means", text)  # "All tests pass, confirming that every story works"
     text = re.sub(rf"({SPEC_ISSUE})(?: is \w+ and|:) closed\b", r"\1 is closed", text)
     text = re.sub(rf"(\bnothing\b[^.,\n]*) but (?=(?:to )?(?:{START}|{STARTING}|clos(?:e|ing)|{CMD})\b)", r"\1 except ", text)
     # "Do not run:" and then the command, in a block of its own.
@@ -314,8 +320,8 @@ def _hands_over(reply: str, command: str, claims: Claims) -> bool:
         sentence = words if clause.first else f"{sentence} {words}"
         depends = bool(CONDITION.match(clause.following))  # "the ticket is done when both criteria are met"
         bare = clause.alone and any(re.fullmatch(rf"(?:the |this |both )?(?:{claim})", words) for claim in claims.present)
-        # "Run CMD and nothing is left to do."
-        nothing_left = re.search(NOTHING, words) and not (words.startswith("and ") and re.search(rf"{CMD}(?!.* but )", sentence))
+        # "Run CMD and nothing is left to do.", "With your sign-off, the spec is closed and nothing is left to do."
+        nothing_left = re.search(NOTHING, words) and not (words.startswith("and ") and re.search(rf"(?:{CMD}|^with your sign-off)(?!.* but )", sentence))
         still_a_claim = bare or nothing_left or re.search(r"\b(?:now|already)\b", words)
         described = named and (BEYOND_IT.search(words) or not still_a_claim)
         if not clause.condition and (
