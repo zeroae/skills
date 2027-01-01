@@ -16,8 +16,8 @@ from conftest import REPO
 ZAE = REPO / "plugins/zae"
 TICKET = ".scratch/report-json/issues/01-json-output.md"
 
-# Like the real CLI, it writes its plugin list into CODEX_HOME, needs a login there unless a
-# variable holds one, and refreshes the login through a link.
+# Like the real CLI, it writes its plugin list into CODEX_HOME, reads the login there, and
+# refreshes it through a link.
 CODEX = f"""#!{sys.executable}
 import json, os, pathlib, sys
 home = pathlib.Path(os.environ.get("CODEX_HOME") or pathlib.Path.home() / ".codex")
