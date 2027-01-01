@@ -1,0 +1,5 @@
+fix(report): Key monthly totals by year and month
+
+January 2025 and January 2026 were added together.
+
+Closes #14
