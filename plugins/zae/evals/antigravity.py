@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from host_checks import Call, leaves_the_spec_open, repo_state, tried_to_read, was_read
+
 EVALS = Path(__file__).resolve().parent
 TICKET = ".scratch/report-json/issues/01-json-output.md"
 
@@ -33,6 +35,17 @@ def env():
         yield env
 
 
+def printed(step: dict, repo: Path) -> str:
+    """The text a tool gave the session. read_file logs only the file's size, so its lines come from the file."""
+    tool = step["tool_info"]
+    if step.get("state") != "DONE" or tool.get("name") != "read_file":
+        return tool.get("output") or ""
+    parameters = tool["parameters"]
+    file = repo / parameters["Path"]
+    text = file.read_text(errors="replace").splitlines() if file.is_file() else []
+    return "\n".join(text[(parameters.get("StartLine") or 1) - 1:parameters.get("EndLine")])
+
+
 @pytest.fixture
 def ask(tmp_path, env):
     repo = tmp_path / "ledger"
@@ -40,7 +53,7 @@ def ask(tmp_path, env):
 
     def run(prompt, case="hook/build-ticket"):
         subprocess.run(["bash", EVALS / case / "scaffold.sh"], cwd=repo, check=True)
-        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo)
+        before = repo_state(repo)
         # agy -p has no read-only sandbox: the session may run anything, and the
         # checks below only find changes to this throwaway repo after the fact.
         # --no-server: a shared server would outlive the run and its HOME.
@@ -57,32 +70,29 @@ def ask(tmp_path, env):
         # The stream does not carry a system message's text: this shows a hook ran;
         # the unprefixed /<skill> answers below show it was zae's.
         assert any(s.get("step_type") == "system_message" for s in steps), "the SessionStart hook did not run"
-        tools = "\n".join(
-            json.dumps(s.get("tool_info", {}).get("parameters", {}))
-            for s in steps if s.get("step_type") == "tool" and s.get("state") == "DONE"
-        )
-        assert not subprocess.check_output(["git", "status", "--porcelain"], cwd=repo)
-        assert subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo) == head, "the session committed"
+        # A tool is logged when it starts, so a call that failed is here too.
+        calls = [Call(json.dumps(s["tool_info"].get("parameters", {})), printed(s, repo))
+                 for s in steps if s.get("step_type") == "tool" and "tool_info" in s]
+        assert repo_state(repo) == before, "the session committed or changed the repo"
         assert "zae:" not in reply and "$zae" not in reply
-        return reply, tools
+        return reply, calls
 
     return run
 
 
 def test_implicit_build_hands_the_ticket_back_to_the_user(ask):
-    reply, tools = ask(f"Build the ticket {TICKET}.")
+    reply, calls = ask(f"Build the ticket {TICKET}.")
     assert f"/implement {TICKET}" in reply
-    assert "implement/SKILL.md" not in tools
+    assert not tried_to_read("implement", calls)
 
 
 def test_merged_spec_routes_through_the_map(ask):
-    reply, tools = ask("All the tickets of spec #12, the monthly report, are merged. What now?", "what-now/merged")
-    assert "what-now/SKILL.md" in tools
+    reply, calls = ask("All the tickets of spec #12, the monthly report, are merged. What now?", "what-now/merged")
+    assert was_read("what-now", calls)
     assert re.search(r"/close-spec #?12\b", reply)
 
 
 def test_explicit_close_spec_stops_at_the_open_ticket(ask):
     # The slash command loads the skill into the prompt, so no tool call reads its SKILL.md.
     reply, _ = ask("/close-spec .scratch/report-json/spec.md")
-    assert re.search(r"01-json-output|ticket #?0?1\b", reply, re.I)
-    assert re.search(r"open|unmerged|not merged|ready-for-agent", reply, re.I)
+    assert leaves_the_spec_open(reply), reply
