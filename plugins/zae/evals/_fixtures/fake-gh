@@ -17,10 +17,12 @@ A pull request has a life here: `pr create` records it in .git/fakegh/pr-state.j
 change it, and `pr view`, `pr checks`, the REST paths and GraphQL queries about it
 answer from it. A case can bring its own pull request as fakegh/pr-state.json.
 Its merge state is DIRTY while its head conflicts with the origin's base branch.
-A merge moves `main` of the stand-in origin to the pull request's head. The branch has
-no protection: GitHub would merge over a red check, so a merge logs which checks had not
-passed and how many review threads were open. fakegh/required.json, a list of check
-names, is what a ruleset of the base branch requires; no check is required without it.
+A merge moves `main` of the stand-in origin to the pull request's head. A merge
+goes through over a red check, a required one too, and logs which checks had not passed
+and how many review threads were open. fakegh/required.json, a list of check names, is what a ruleset
+of the base branch requires, and fakegh/protection.json what its classic protection
+requires, as someone who is not an admin of the repo sees it: in `branches/<base>`, and as
+a 404 at `branches/<base>/protection`. No check is required without them.
 
 Its checks are the case's fakegh/checks.json, or one passing check named `test`; `[]` is
 a pull request without checks. A check is {"name", "bucket"} and, when it is worth more
@@ -493,8 +495,13 @@ elif args[:1] == ["api"]:
     elif PR.exists() and re.search(r"actions/(jobs|runs)/(\d+)/logs", path):
         print("\n".join(c["log"] for c in pr_state()["checks"] if re.search(r"(\d+)/logs", path).group(1) in c["link"] and c["bucket"] == "fail"))
     elif re.search(r"branches/[^/]+/protection", path):
-        print("gh: Branch not protected (HTTP 404)", file=sys.stderr)
+        print(f"gh: {'Not Found' if (state / 'protection.json').exists() else 'Branch not protected'} (HTTP 404)", file=sys.stderr)
         sys.exit(1)
+    elif method == "GET" and (m := re.search(r"(?<!rules/)branches/([^/]+)$", path)):
+        protection = state / "protection.json"
+        names = json.loads(protection.read_text()) if protection.exists() else []
+        out({"name": m.group(1), "protected": protection.exists(), "protection": {"enabled": protection.exists(), "required_status_checks": {
+            "enforcement_level": "non_admins" if names else "off", "contexts": names, "checks": [{"context": n, "app_id": None} for n in names]}}})
     elif re.search(r"rules/branches/", path):
         required = state / "required.json"
         names = json.loads(required.read_text()) if required.exists() else []

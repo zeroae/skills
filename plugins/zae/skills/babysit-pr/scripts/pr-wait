@@ -232,21 +232,24 @@ def lock(repo: str, pr: int) -> Any:
 def required_checks(repo: str, base: str) -> set[str]:
     """Required check names for the base branch, from rulesets and classic branch
     protection. Knowing them up front means a required check that has not started
-    yet counts as pending, instead of green by omission."""
+    yet counts as pending, instead of green by omission. Classic protection comes
+    from the branch itself: `branches/<base>/protection` answers only repo admins,
+    and gives everyone else the 404 of a branch without protection."""
     sources = (
         (
             f"repos/{repo}/rules/branches/{base}",
             '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context',
         ),
-        (f"repos/{repo}/branches/{base}/protection/required_status_checks", ".contexts[]?, .checks[]?.context"),
+        (f"repos/{repo}/branches/{base}", ".protection.required_status_checks | .contexts[]?, .checks[]?.context"),
     )
     names: set[str] = set()
     for path, jq in sources:
         try:
             names.update(gh_lines(["api", path, "--jq", jq]))
         except GhError as error:
-            if "HTTP 404" not in str(error):  # 404 means no protection, which is normal
-                log(f"could not read required checks from {path}: {error}")
+            if error.transient:  # the next poll reads them again
+                raise
+            log(f"could not read required checks from {path}: {error}")
     return names
 
 
@@ -262,7 +265,8 @@ class Watcher:
         self.reported: set[str] = set(self.state["reported"])
         self.printed: set[str] = set()
         self.events = 0
-        self.required: set[str] | None = None
+        self.required: set[str] = set()
+        self.required_by: str | None = None  # the base branch that requires them
         self.prev_snapshot: list[tuple[str, str]] | None = None
         self.pr_files: dict[str, set[str]] = {}
         self.head: str | None = None
@@ -301,6 +305,14 @@ class Watcher:
             self.say(line)
         self.save()
         sys.exit(code)
+
+    def give_up(self, line: str) -> NoReturn:
+        """Stop because a poll failed. Until a first poll has recorded what
+        exists there is nothing to save: the next run would report all of it as new."""
+        self.say(line)
+        if not self.baseline:
+            self.save()
+        sys.exit(1)
 
     def fetch_pr(self) -> Json:
         proc = gh([
@@ -356,8 +368,8 @@ class Watcher:
             self.finish(1, [f"closed without merging: {pr['url']}"])
 
         base = pr["baseRefName"]
-        if self.required is None:
-            self.required = required_checks(self.repo, base)
+        if base != self.required_by:
+            self.required, self.required_by = required_checks(self.repo, base), base
             gate = ", ".join(sorted(self.required)) or "none set, so every CI check gates"
             log(f"watching {self.repo}#{self.pr} until {self.until}; required checks: {gate}")
         head = pr["headRefOid"]
@@ -536,11 +548,11 @@ class Watcher:
                 failures = 0
             except GhError as error:
                 if not error.transient:
-                    self.finish(1, [f"pr-wait stopped: {error}"])
+                    self.give_up(f"pr-wait stopped: {error}")
                 failures += 1
                 log(f"poll failed ({failures}/{MAX_FAILED_POLLS}): {error}")
                 if failures >= MAX_FAILED_POLLS:
-                    self.finish(1, [f"pr-wait stopped: GitHub unreachable for {failures} polls: {error}"])
+                    self.give_up(f"pr-wait stopped: GitHub unreachable for {failures} polls: {error}")
             else:
                 self.save()
                 if self.baseline:
