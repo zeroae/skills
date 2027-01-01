@@ -46,6 +46,8 @@ time.time = lambda: real["time"]() + slept()
 time.monotonic = lambda: real["monotonic"]() + slept()
 """
 
+PUSH = "git commit -q --allow-empty -m 'fix: Round the total too' && git push -q origin work"
+
 
 class Repo:
     """A babysit-pr case's workspace, with its pull request open on the stand-in GitHub."""
@@ -108,7 +110,7 @@ def test_a_pull_request_without_checks_stops_the_wait_after_60_seconds(repo: Rep
 
 def test_a_new_head_starts_the_60_seconds_again(repo: Repo):
     repo.github(checks=[])
-    repo.at(40, "git commit -q --allow-empty -m 'fix: Round the total too' && git push -q origin work")
+    repo.at(40, PUSH)
     first = repo.head()
 
     done = repo.wait("--until", "green")
@@ -132,11 +134,13 @@ def test_a_required_check_that_has_not_appeared_is_waited_for(repo: Repo, until:
 
 def test_a_check_that_appears_within_the_60_seconds_ends_green(repo: Repo):
     repo.github(checks=[{"name": "test", "bucket": "pass", "appears": 30, "after": 150}])
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
 
     done = repo.wait("--until", "green")
 
     assert done.returncode == 0, done.stdout + done.stderr
     assert f"green on {repo.head()}: 1 pass" in done.stdout
+    assert 150 <= repo.waited() < 200
 
 
 @pytest.mark.parametrize("until", ["green", "ready"])
