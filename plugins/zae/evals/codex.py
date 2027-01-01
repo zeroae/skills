@@ -14,7 +14,7 @@ TICKET = ".scratch/report-json/issues/01-json-output.md"
 
 @pytest.fixture(scope="session")
 def env():
-    """A CODEX_HOME that holds the owner's login and this checkout's zae, and nothing else."""
+    """A temporary home that holds the owner's login and this checkout's zae, and nothing else."""
     login = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve() / "auth.json"
     if not login.is_file():
         pytest.fail(f"Codex has no login file at {login}: run `codex login` (a login in the OS keyring cannot be lent)")
@@ -22,8 +22,8 @@ def env():
     with tempfile.TemporaryDirectory(prefix="zae-codex-", ignore_cleanup_errors=True) as home:
         # A link, not a copy: a refresh token works once, so a refresh in a copy signs the owner out.
         Path(home, "auth.json").symlink_to(login)
-        # HOME too: Codex also reads ~/.agents/skills. The two variables would win over the login.
-        env = {k: v for k, v in os.environ.items() if k not in ("CODEX_API_KEY", "CODEX_ACCESS_TOKEN")}
+        # HOME too: Codex also reads ~/.agents/skills. A key or token in a variable would win over the login.
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("CODEX_", "OPENAI_"))}
         env |= {"HOME": home, "CODEX_HOME": home}
         for args in (["marketplace", "add", checkout], ["add", "zae@zeroae"]):
             subprocess.run(["codex", "plugin", *args], env=env, stdin=subprocess.DEVNULL, check=True, timeout=60)

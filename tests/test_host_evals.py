@@ -1,5 +1,6 @@
 """The Codex and Antigravity evals set up their own home: run them with a
-stand-in CLI that records its calls, and an owner's home that must not change."""
+stand-in CLI that records its calls, and an owner's home whose plugins and
+settings must not change."""
 from __future__ import annotations
 
 import json
@@ -27,7 +28,7 @@ if args[0] == "plugin":
     with open(home / "config.toml", "a") as config:
         config.write(" ".join(args) + "\\n")
 else:
-    assert not {{"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}} & set(os.environ), "another login"
+    assert "another login" not in os.environ.values()
     assert not (pathlib.Path.home() / ".agents/skills").exists(), "the owner's own skills"
     assert (home / "auth.json").read_text() == "the owner's login"
     (home / "auth.json").write_text("a refreshed login")
@@ -45,6 +46,7 @@ if args[0] == "plugin":
     (home / ".gemini/config").mkdir(parents=True, exist_ok=True)
     (home / ".gemini/config/import_manifest.json").write_text(" ".join(args))
 else:
+    assert "another login" not in os.environ.values()
     login = home / ".gemini/antigravity-cli/antigravity-oauth-token-unified"
     assert login.read_text() == "the owner's login"
     assert (home / ".gemini/antigravity-unified-session").exists()
@@ -58,7 +60,8 @@ else:
 class Host:
     """A machine whose owner has the host's CLI, a login and plugins of their own."""
 
-    def __init__(self, tmp_path: Path, command: str, cli: str, owner_files: dict[str, str]) -> None:
+    def __init__(self, tmp_path: Path, command: str, cli: str, variables: tuple[str, ...], owner_files: dict[str, str]) -> None:
+        self.env = dict.fromkeys(variables, "another login")
         self.home, self.calls_file = tmp_path / "owner", tmp_path / "calls"
         self.bin = tmp_path / "bin"
         self.bin.mkdir()
@@ -77,8 +80,7 @@ class Host:
 
     def run_eval(self, script: str) -> subprocess.CompletedProcess[str]:
         env = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "PYTEST_ADDOPTS")}
-        env |= {"CODEX_API_KEY": "another login", "CODEX_ACCESS_TOKEN": "another login",
-                "HOME": str(self.home), "CALLS": str(self.calls_file), "PATH": f"{self.bin}:{env['PATH']}"}
+        env |= self.env | {"HOME": str(self.home), "CALLS": str(self.calls_file), "PATH": f"{self.bin}:{env['PATH']}"}
         return subprocess.run(
             [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(ZAE / "evals" / script), "-k", "implicit_build"],
             cwd=REPO, env=env, capture_output=True, text=True, timeout=60,
@@ -87,7 +89,7 @@ class Host:
 
 @pytest.fixture
 def codex(tmp_path):
-    return Host(tmp_path, "codex", CODEX, {
+    return Host(tmp_path, "codex", CODEX, ("CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_IDENTITY_TOKEN_FILE"), {
         ".codex/auth.json": "the owner's login", ".codex/config.toml": "the owner's plugins\n",
         ".agents/skills/mine/SKILL.md": "the owner's own skill"})
 
@@ -115,7 +117,7 @@ def test_codex_eval_without_a_login_fails_and_says_why(codex):
 
 @pytest.fixture
 def agy(tmp_path):
-    return Host(tmp_path, "agy", AGY, {
+    return Host(tmp_path, "agy", AGY, ("GEMINI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "AGY_ADC_AUTH"), {
         ".gemini/antigravity-cli/antigravity-oauth-token-unified": "the owner's login",
         ".gemini/antigravity-cli/settings.json": "the owner's settings",
         ".gemini/antigravity-unified-session": "",

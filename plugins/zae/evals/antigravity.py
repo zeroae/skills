@@ -15,7 +15,7 @@ TICKET = ".scratch/report-json/issues/01-json-output.md"
 
 @pytest.fixture(scope="session")
 def env():
-    """A HOME that holds the owner's login and this checkout's zae, and nothing else."""
+    """A temporary home that holds the owner's login and this checkout's zae, and nothing else."""
     gemini = Path.home() / ".gemini"
     login = ("antigravity-cli/antigravity-oauth-token-unified", "antigravity-unified-session")
     for name in login:
@@ -27,7 +27,8 @@ def env():
             link = Path(home, ".gemini", name)
             link.parent.mkdir(parents=True, exist_ok=True)
             link.symlink_to(gemini / name)
-        env = {**os.environ, "HOME": home}
+        # A key or token in a variable could win over the login.
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("AGY_", "GEMINI_", "GOOGLE_"))} | {"HOME": home}
         subprocess.run(["agy", "plugin", "install", EVALS.parent], env=env, stdin=subprocess.DEVNULL, check=True, timeout=60)
         yield env
 
