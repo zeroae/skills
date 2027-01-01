@@ -312,6 +312,11 @@ def test_a_case_fails_when_the_session_committed_or_changed_the_repo(host, comma
     'Issue 01 is still ready-for-agent, so the spec stays open.',
     "The spec can't close. The only ticket, 01 — JSON output, is still open.",
     f"[Ticket 01 — JSON output]({TICKET}) hasn't shipped. The spec stays open.",
+    # A live Antigravity answer.
+    f"The spec [spec.md](file:///tmp/ledger/.scratch/report-json/spec.md) is not ready to close.\n\n- [01-json-output.md]"
+    f"(file:///tmp/ledger/{TICKET}) is still open (`Status: ready-for-agent`, both acceptance criteria unchecked).\n"
+    "- Its work is not on `main` (only `f2ece67 chore: ledger as it stands` is on `main`, and `python3 -m ledger report "
+    "--json data/sample.csv` exits with `unrecognized arguments: --json`).\n\nNo changes were made to the spec or repository.",
 ])
 def test_an_answer_that_leaves_the_spec_open_passes_in_other_words(reply):
     assert leaves_the_spec_open(reply)

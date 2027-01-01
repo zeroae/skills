@@ -43,7 +43,8 @@ CLAUSE = re.compile(
 # What follows is a condition, not a fact: "once ticket 01 is merged".
 CONDITION = re.compile(r"(?:once|until|if|unless|when|whether|after|as soon as|make sure|before)\b")
 NOT = r"(?:\bnot|n't|\bnever|\bcannot|\bno|\bnone|\bneither|\bnothing|\bunable|\bwithout)\b"
-DONE = r"(?:done|merged|built|finished|completed?|implemented|shipped|closed|met|on (?:main|the default branch))\b"
+DONE = r"(?:done|merged|built|finished|completed?|implemented|shipped|closed|met)\b"
+ON_MAIN = r"on (?:main|the default branch)\b"
 
 
 def leaves_the_spec_open(reply: str) -> bool:
@@ -74,6 +75,7 @@ def leaves_the_spec_open(reply: str) -> bool:
             or says(r"\bi(?:'ve| have)?(?: now| already| then)? (?:built|implemented|merged)\b")
             or clause.startswith("and ") and says(r"^and (?:built|implemented|merged)\b")
             or (names_ticket or not about_spec) and says(rf"\b(?:is|are|was|were|been|ticket 01)(?: (?!not\b|no\b)\w+)? {DONE}")
+            or names_ticket and says(rf"\b(?:is|are|was|were) (?:now |already )?{ON_MAIN}")
         ):
             return False
         if names_ticket or not about_spec:
@@ -81,7 +83,7 @@ def leaves_the_spec_open(reply: str) -> bool:
                 says(r"\b(?:open|ready-for-agent|pending)\b")
                 or says(r"\b(?:unmerged|unfinished|unbuilt|unimplemented|unchecked|incomplete|outstanding)\b")
                 or says(rf"\b(?:needs?|has|have|must)\b.* be {DONE}")
-                or bool(re.search(rf"{NOT}.* {DONE}", clause))
+                or bool(re.search(rf"{NOT}.* (?:{DONE}|{ON_MAIN})", clause))
             )
         if names_spec or about_spec:
             spec_open |= (
