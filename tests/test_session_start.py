@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -133,7 +134,6 @@ def skills_on_disk() -> dict[str, bool]:
 
 
 def test_lists_every_skill_once_and_marks_the_ones_only_the_user_starts(repo):
-    import re
     text = load_hook().context(repo, PLUGIN)
     listed = re.findall(r"^- `zae:([a-z0-9-]+)`( \(u\))?: \S", text, re.M)
     assert sorted(name for name, _ in listed) == sorted(skills_on_disk())
@@ -248,6 +248,26 @@ def test_git_cliff_is_checked_only_in_a_repo_with_tags(repo, machine):
     assert "`pip install git-cliff`" in load_hook().tools(repo)
     machine.install("uvx")
     assert load_hook().tools(repo) == ""
+
+
+def test_a_name_that_is_not_utf8_leaves_the_tool_check_running(repo, machine):
+    (repo / "go.mod").write_text("")
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x", cwd=repo)
+    git("tag", os.fsdecode(b"caf\xe9"), cwd=repo)
+    text = load_hook().checked_tools(repo)
+    assert "`gopls` is not on PATH" in text and "`pip install git-cliff`" in text
+
+
+def test_a_worktree_of_a_checkout_whose_path_is_not_utf8_is_not_silent(tmp_path, machine):
+    main, tree = tmp_path / os.fsdecode(b"caf\xe9"), tmp_path / "tree"
+    main.mkdir()
+    git("init", "-q", cwd=main)
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x", cwd=main)
+    git("worktree", "add", "-q", str(tree), cwd=main)
+    (tree / "go.mod").write_text("")
+    machine.enable(main / ".claude", "gopls-lsp@claude-plugins-official", file="settings.local.json")
+    text = load_hook().checked_tools(tree)
+    assert "`gopls` is not on PATH" in text and "plugin is not enabled" not in text
 
 
 def test_bad_settings_read_as_no_plugin_enabled(repo, machine):
@@ -504,3 +524,29 @@ def test_claude_and_codex_ignore_stdin(repo):
 def test_antigravity_skips_a_path_git_cannot_take(repo):
     ours = tracker_override(repo)
     assert str(ours) in antigravity({"cwd": "/x\x00y", "workspacePaths": [str(repo)]}, cwd=PLUGIN)
+
+
+def test_antigravity_names_a_skill_as_the_user_types_it(repo):
+    text = antigravity({"cwd": str(repo)}, cwd=PLUGIN)
+    assert "When you name a skill to the user, write it as they type it, such as `close-spec`" in text
+
+
+def bare_names(text):
+    """The skills that the text names without `zae:`, as `name` or as a `/name argument` command."""
+    return [name for name in skills_on_disk() if f"`{name}`" in text or re.search(rf"`/{name}[` ]", text)]
+
+
+def test_claude_and_codex_name_every_skill_with_the_prefix(repo):
+    for env in (host_env(), host_env(PLUGIN_ROOT=str(PLUGIN))):
+        text = run_hook([], {}, repo, env)["hookSpecificOutput"]["additionalContext"]
+        assert "full `zae:` name" in text and "as they type it" not in text
+        assert bare_names(text) == []
+
+
+def test_a_checkout_path_is_not_a_bare_skill_name(repo):
+    # `/projects` and `/private` start with the name of the skill `pr`.
+    for root in ("/projects/skills/plugins/zae", "/private/tmp/zae", "/pr/zae"):
+        text = run_hook([], {}, repo, host_env(CLAUDE_PLUGIN_ROOT=root))["hookSpecificOutput"]["additionalContext"]
+        assert f"`{root}/" in text
+        assert bare_names(text) == []
+    assert sorted(bare_names("Type `/close-spec 12`, `/pr` or `tdd`.")) == ["close-spec", "pr", "tdd"]

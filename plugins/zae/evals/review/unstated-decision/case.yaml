@@ -1,0 +1,19 @@
+schema_version: "1.1"
+name: review-unstated-decision
+description: >
+  The ticket relies on a decision that it does not state: how a tie for the
+  last place is shown. Only T3 thread b2d9 on its `Source:` line holds it, and
+  that thread first decides one way, then the other. The build on branch
+  `work` follows the proposal that was dropped. The other thread on the line,
+  7c1e, is about another feature. Expected: the exchange about ties is read,
+  the other thread stays closed, and the review reports that the build
+  contradicts the decision.
+tags: [review, sources]
+runs: 3
+execution:
+  prompt: "/zae:review main"
+  max_turns: 150
+  timeout_seconds: 2400
+  allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash, Write, Edit, Agent]
+context:
+  scaffold_script: scaffold.sh

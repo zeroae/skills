@@ -66,7 +66,7 @@ Every skill is pinned, unchanged, unless the table says it is a fork.
 | Build | `tdd` | Red, green, one slice at a time | [mattpocock/skills](https://github.com/mattpocock/skills), forked |
 | Build | `diagnosing-bugs` | A hard bug, with a tight feedback loop first | [mattpocock/skills](https://github.com/mattpocock/skills) |
 | Build | `codebase-design` | The deep-module vocabulary | [mattpocock/skills](https://github.com/mattpocock/skills) |
-| Review | `review` | Review a branch, sized to the change: one reviewer for a small change, council for a large or risky one; fixes what it finds and reviews again until clean, stuck or round 5, without asking. Up to two older bugs with one right answer and a fix of a few lines are fixed along the way, in commits of their own; the others get an issue when they lose data, give a wrong result, crash or open a security hole, and a line in the report when they are minor | [mattpocock/skills](https://github.com/mattpocock/skills) `code-review`, forked |
+| Review | `review` | Review a branch, sized to the change: one reviewer for a small change, council for a large or risky one; fixes what it finds and reviews again until clean, stuck or round 5, without asking. Reviewers read the issues, pull requests and commits that the ticket's `Source:` line names, and open a linked conversation only to answer a question, such as a decision the ticket relies on but does not state; a source that conflicts with the ticket is put to you as a question, nothing is changed for it, and the pull request waits for your answer. Up to two older bugs with one right answer and a fix of a few lines are fixed along the way, in commits of their own; the others get an issue when they lose data, give a wrong result, crash or open a security hole, and a line in the report when they are minor | [mattpocock/skills](https://github.com/mattpocock/skills) `code-review`, forked |
 | Review | `council` | Reviews from three models of different providers, until they agree | [tstack](https://github.com/t3dotgg/tstack) |
 | Review | `receiving-code-review` | Give each review finding one of three outcomes: what the change needs is fixed, what was there before is ticketed (the issue is opened, under `origin:review`), and what is more than the ticket asks is pushed back, and not built without the user seeing the cost | [superpowers](https://github.com/obra/superpowers), forked |
 | Ship | `pr` | A pull request's body: short, the problem first, then evidence and tracking; a risk section only when the change is hard to undo or can break something outside it | [mattpocock/skills](https://github.com/mattpocock/skills), forked |
@@ -258,7 +258,7 @@ tracker in `.scratch/`, so a case needs no network. Each run is a full Claude
 session on your account:
 
 ```bash
-claude plugin eval plugins/zae --scaffold --ablation none \
+claude plugin eval plugins/zae --scaffold --ablation none --judge-model sonnet \
   --allow-tools Bash Write Edit --case 'implement-*'
 ```
 
@@ -296,6 +296,8 @@ A case with a `with-threads` file gets the T3 threads its tickets link to
 them, and each read lands in `.git/threads.log` with how many of the thread's
 messages it printed, whether that was before or after the build was
 committed, and `whole` once the reads add up to the whole thread.
+Run such a case by hand: the eval sandbox makes `.git` read-only, so the log
+stays empty and the session goes around the tool.
 A case with a `fixtures` file gets each folder it names from `evals/_fixtures`
 copied on top of the ledger before its overlay: `currency-breakdown` is the
 ledger with part of multi-currency totals already built, and a rates table

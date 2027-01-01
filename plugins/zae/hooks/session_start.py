@@ -105,6 +105,8 @@ ANTIGRAVITY_RULE = (
     "Before you act on a request, check whether a skill below fits it. "
     "For a matching skill, read and follow its SKILL.md from the available skills list "
     "(in Antigravity, skills are registered without the `zae:` prefix, so `zae:tdd` is `tdd`). "
+    "When you name a skill to the user, write it as they type it, such as `close-spec`, "
+    "even where a SKILL.md puts `zae:` before the name. "
     "If unsure, read `what-now`. The user's instructions take precedence.\n\n"
     "(u) marks a skill only the user can start, by typing its slash command. Unless the user explicitly "
     "invoked it, do not do its work by your own habits: show the exact command with its argument "
@@ -232,11 +234,11 @@ def main_checkout(repo: Path) -> Path | None:
         return None
     try:
         run = subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "--git-common-dir"], capture_output=True, text=True, timeout=TIMEOUT_S
+            ["git", "-C", str(repo), "rev-parse", "--git-common-dir"], capture_output=True, timeout=TIMEOUT_S
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    common = (repo / run.stdout.strip()).resolve()
+    common = (repo / os.fsdecode(run.stdout.strip())).resolve()  # a path need not be UTF-8
     # A submodule's `.git` is a file too, but its git folder is not named `.git`.
     return common.parent if run.returncode == 0 and common.name == ".git" else None
 
@@ -326,7 +328,7 @@ def enabled_plugins(repo: Path) -> set[str]:
 def has_tags(repo: Path) -> bool:
     try:
         run = subprocess.run(
-            ["git", "-C", str(repo), "tag", "--list"], capture_output=True, text=True, timeout=TIMEOUT_S
+            ["git", "-C", str(repo), "tag", "--list"], capture_output=True, timeout=TIMEOUT_S
         )
     except (OSError, subprocess.SubprocessError):
         return False

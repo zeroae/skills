@@ -32,6 +32,8 @@ Look for the ticket (or spec) the change is for, in this order:
 
 Its acceptance criteria are what the change must meet. For a spec's integration branch, that is every ticket's criteria. When the ticket or spec names a prototype's branch, the parts to keep it lists are criteria too: the change builds them as the prototype settled them (`git diff <default branch>...<prototype branch>` shows the prototype). When the change is a whole spec, so is each ADR under its "Decisions it puts into practice": the code does what the ADR decided, and the ADR says `Status: Accepted`. If there is no ticket, say so in the report and review the other two.
 
+When the ticket or its spec has a `Source:` line, or links a conversation, every reviewer of every round gets "What a reviewer reads of a `Source:` line" below, in place of any section on `Source:` lines that your caller puts in its subagents' briefs. The conversations are theirs to open: pass on the links as the ticket has them. Open one yourself only to check a finding, or to answer the question of a reviewer that could not open it, and then by the same rule: to where the point was last decided. Your answer turns the criterion's **question** into met or not met. Without one, or when the answer conflicts with the ticket or its spec, the question stands (step 6).
+
 ### 3. Find the standards
 
 Search the repo for every file that documents how code should be written. When `CODING_STANDARDS.md` or `CONTRIBUTING.md` exists, it must be on the list.
@@ -76,16 +78,17 @@ Start one sub-agent, in the foreground, with a fresh context. Its prompt holds:
 
 - Both diff commands and the commit list.
 - The ticket's path or fetched text, with its acceptance criteria, any prototype branch it names with the parts to keep, and the ADRs it puts into practice.
+- The section "What a reviewer reads of a `Source:` line" below, word for word.
 - The standards files from step 3, **plus the smell baseline pasted in full** (the sub-agent has no other access to it).
-- The brief: "Report under three headings. **Correctness**: each bug, with the input or case that breaks it and the line; then, marked **older**, each bug that was there before the change, in the files it touches and the code they call (read those whole, not only the diff; take each branch, default and catch-all, and ask which real input it gets wrong without an error), with the same evidence. **Ticket**: each acceptance criterion, quoted, marked met, partly met or not met, with the evidence; each part to keep from a named prototype, marked the same way against the prototype's branch; then anything built that no criterion asked for. **Standards**: each place the diff breaks a documented standard (cite the file and rule), and each baseline smell you spot (name it, quote the hunk); documented breaches can be hard, smells are always judgement calls, and a documented standard overrides the baseline. Skip anything tooling enforces."
+- The brief: "Report under three headings. **Correctness**: each bug, with the input or case that breaks it and the line; then, marked **older**, each bug that was there before the change, in the files it touches and the code they call (read those whole, not only the diff; take each branch, default and catch-all, and ask which real input it gets wrong without an error), with the same evidence. **Ticket**: each acceptance criterion, quoted, marked met, partly met, not met or **question** (as the `Source:` section says), with the evidence; each part to keep from a named prototype, marked the same way against the prototype's branch; then anything built that no criterion asked for. **Standards**: each place the diff breaks a documented standard (cite the file and rule), and each baseline smell you spot (name it, quote the hunk); documented breaches can be hard, smells are always judgement calls, and a documented standard overrides the baseline. Skip anything tooling enforces."
 
 ### 5b. Large or risky: council
 
-Use `zae:council`. Give it the diff commands, the commit list, the ticket, the standards files and the smell baseline, and ask each member for the report the brief in 5a describes, older bugs included, and for a score out of 10 that older bugs do not lower.
+Use `zae:council`. Give it the diff commands, the commit list, the ticket, the `Source:` section 5a names, word for word, the standards files and the smell baseline, and ask each member for the report the brief in 5a describes, older bugs included, and for a score out of 10 that older bugs do not lower.
 
 Council needs three providers. In T3 Code, check `orchestrator_capabilities` before using `delegate_task`. If a requested member is unavailable, report that and respect the caller's model choices and the host's rules on substitutions.
 
-When fewer than three providers are available and the host and caller allow a fallback, run three fresh, parallel sub-agents on the current model. Give each the same material. One reviews Correctness (older bugs included, with 5a's words for how to find them), one the Ticket, and one Standards (including the smell baseline). Each gives a score out of 10. Say in the report and pull request which model actually ran and why. If the host cannot run the three reviewers, report the gap.
+When fewer than three providers are available and the host and caller allow a fallback, run three fresh, parallel sub-agents on the current model. Give each the same material, the `Source:` section included. One reviews Correctness (older bugs included, with 5a's words for how to find them), one the Ticket, and one Standards (including the smell baseline). Each gives a score out of 10. Say in the report and pull request which model actually ran and why. If the host cannot run the three reviewers, report the gap.
 
 The stop rule in step 6 replaces council's "until all delegates are satisfied".
 
@@ -105,7 +108,7 @@ Nothing is reported as "not fixed", "left as is" or "known gap" without an issue
 After each round, without asking anyone:
 
 1. **Fix** every finding that must be fixed, test-first where a test can show it, and commit. Make the one-shot fixes in the same round. An orchestrator that writes no code itself (`implement-spec`) gives the round's fixes to one fresh implementer sub-agent. A finding you judge wrong is not fixed: write down why; it is reported with your reason, and does not count as left.
-2. **Review again** only the fix's own lines (`git diff <last reviewed commit>`), with the same kind of reviewer as round 1 (one reviewer, council, or three fresh reviewers on the same model). Do not size the change again. Round 1 listed the older bugs: leave them out of this brief. Give the reviewers the earlier rounds' findings and your reasons for any you did not fix.
+2. **Review again** only the fix's own lines (`git diff <last reviewed commit>`), with the same kind of reviewer as round 1 (one reviewer, council, or three fresh reviewers on the same model). Do not size the change again. Round 1 listed the older bugs: leave them out of this brief. Give the reviewers the earlier rounds' findings, the questions that stand, your reasons for any finding you did not fix, and the `Source:` section 5a names again.
 
 Stop when any of these holds:
 
@@ -115,11 +118,13 @@ Stop when any of these holds:
 
 When stuck, or after round 5, what is left goes to the issue tracker: one issue each, unassigned, linked to the ticket, saying what was found and what was tried. It is listed in the report and the pull request under **New issues**. Then stop. An unmet criterion that can only be met by changing what a story promises is not fixed and not ticketed: it is the "ask" case of the discovery rule in `implement`.
 
+A **question** is an "ask" case too: a source conflicts with the ticket or its spec, or a criterion rests on a decision that nobody could look up. The criterion is neither fixed nor ticked: change nothing because of it, in the code, the ticket or the tracker, and carry on with the other findings. The question goes to the user at the end of the report and is the caller's open "ask" case: until the user has answered, the pull request is not marked ready or merged, "full send" included, and one opened meanwhile is a draft.
+
 Work built while fixing because a story needed it (the ticket grows to take it) is part of the fix's lines; it does not restart the review.
 
 ### 7. Report
 
-Present the last state of the findings under `## Correctness`, `## Ticket` and `## Standards`. Do not merge or rerank them across headings: a change can follow every standard and still miss the ticket, or meet the ticket and still be wrong. Under `## Ticket`, list each acceptance criterion as a checklist item, ticked only when met.
+Present the last state of the findings under `## Correctness`, `## Ticket` and `## Standards`. Do not merge or rerank them across headings: a change can follow every standard and still miss the ticket, or meet the ticket and still be wrong. Under `## Ticket`, list each acceptance criterion as a checklist item, ticked only when met, and marked **question** when it waits for the user.
 
 End with one line each:
 
@@ -127,5 +132,18 @@ End with one line each:
 - The rounds run, why the loop stopped (clean, stuck or round 5), and what was fixed.
 - **Also fixed**: each one-shot fix, with what was wrong and its commit.
 - The findings not fixed under each heading: each with its issue, its line under **Minor, no issue**, or the reason it was dropped.
+- **Question**, for each one that stands: what the source and the ticket each say (or what nobody could look up, and where it should be), the options, and the one you recommend, with the reason; then that the pull request waits for the answer.
 
 When the change has an open pull request, put the `## Ticket` checklist in its body (keep its `Closes #<ticket>` lines), and council's results as `council` describes.
+
+## What a reviewer reads of a `Source:` line
+
+Start with the ticket, its spec, the change and the code it touches. A `Source:` line on the ticket or its spec says where its facts came from. What to do with a reference depends on its kind:
+
+- **Issues, pull requests and commits**: read them before you judge the change. The ticket summarises them, and a summary can drop what matters.
+- **Conversations** (a T3 thread, a session link), wherever the ticket or spec links them, **and anything else on that line**, such as a paper or a design document: keep each one closed until the ticket, its spec, those issues and the code leave you with a question it can answer. You have one when the ticket or spec tells you to read it, when it relies on a decision that it does not state, when a claim needs checking against where it came from, or when a missing or conflicting detail affects the code or its tests. "Does the build match what was decided?" can be asked of any change, so it is not one: name the decision that is missing. Write the question in one line, then open the one reference that the ticket or spec says is about it; when neither says which, search them for the point one at a time, likeliest first, and stop at the one that has it. Read the smallest part that answers it (search it, or read a range), follow that point to where it was last decided, and stop there. An answer already in your brief needs no second look.
+
+A change that goes against a decision the ticket relies on does not meet that criterion: quote the decision. Two things are not findings but go under a last heading of your report, **Questions**, with each criterion they bear on marked **question**:
+
+- A source conflicts with the ticket or its spec itself: quote both, and hold the change to neither on that point.
+- You cannot look up the answer to your question, because the reference does not open or no reference holds it: give the question in its one line, with the links.
