@@ -1,0 +1,6 @@
+feat(report): list the largest sales
+
+`ledger report --largest N` prints the N largest sales, largest first. When
+sales tie for the last place, the earlier date wins.
+
+Closes .scratch/largest-sales/issues/01-largest-sales.md
