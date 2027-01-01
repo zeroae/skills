@@ -265,7 +265,8 @@ class Watcher:
         self.reported: set[str] = set(self.state["reported"])
         self.printed: set[str] = set()
         self.events = 0
-        self.required: set[str] | None = None
+        self.required: set[str] = set()
+        self.required_by: str | None = None  # the base branch that requires them
         self.prev_snapshot: list[tuple[str, str]] | None = None
         self.pr_files: dict[str, set[str]] = {}
         self.head: str | None = None
@@ -359,8 +360,8 @@ class Watcher:
             self.finish(1, [f"closed without merging: {pr['url']}"])
 
         base = pr["baseRefName"]
-        if self.required is None:
-            self.required = required_checks(self.repo, base)
+        if base != self.required_by:
+            self.required, self.required_by = required_checks(self.repo, base), base
             gate = ", ".join(sorted(self.required)) or "none set, so every CI check gates"
             log(f"watching {self.repo}#{self.pr} until {self.until}; required checks: {gate}")
         head = pr["headRefOid"]

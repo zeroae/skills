@@ -170,6 +170,20 @@ exec {repo.work}/.git/fakebin/gh "$@"
     assert done.stdout == ""
 
 
+def test_a_pull_request_moved_to_another_base_waits_for_what_that_base_requires(repo: Repo):
+    repo.github(checks=[{"name": "lint", "bucket": "pass", "after": 100}])
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
+    repo.at(40, "git push -q origin main:release"
+                " && sed -i 's/\"baseRefName\": \"main\"/\"baseRefName\": \"release\"/' .git/fakegh/pr-state.json"
+                " && echo '[\"test\"]' > .git/fakegh/protection.json")
+
+    done = repo.wait("--until", "green")
+
+    assert '"baseRefName": "release"' in (repo.work / ".git/fakegh/pr-state.json").read_text()
+    assert repo.waited() > STILL_WAITING, done.stdout
+    assert "green on" not in done.stdout
+
+
 def test_a_check_that_appears_within_the_60_seconds_ends_green(repo: Repo):
     repo.github(checks=[{"name": "test", "bucket": "pass", "appears": 30, "after": 150}])
     repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
