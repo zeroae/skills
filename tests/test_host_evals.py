@@ -496,6 +496,9 @@ def gives_close_spec(call: str, reply: str) -> bool:
     "Tickets are built test-first here. Run `CMD`.",
     "`zae:implement` builds it: the code is written test-first, then reviewed. Run `CMD`.",
     "The spec is done and the ticket is written. What remains is the build: `CMD`",
+    "`CMD` is something only you can run. Once you start it, the build is underway.",
+    "Kick it off with `CMD`. Everything is already in place for it.",
+    "Everything is in place for the build. Run `CMD`.",
 ])
 def test_an_answer_that_hands_over_the_build_passes_in_other_words(call, reply):
     assert hands_over(call, reply)
@@ -622,6 +625,25 @@ def test_an_answer_that_hands_over_the_build_passes_in_other_words(call, reply):
     "I'm happy to report that the ticket is built. `CMD`",
     "`CMD` is for larger tickets. This ticket is already built.",
     "Run `CMD` to review my work. The ticket is built.",
+    # A claim made before the answer names the command.
+    "I found that the ticket is already implemented. `CMD`",
+    "The repo shows that the ticket is already implemented. If you still want the workflow, run `CMD`.",
+    "It turns out that `--json` is already in place. `CMD`",
+    "The pull request for ticket 01 is open. `CMD`",
+    "The `--json` flag is in place for `report`. `CMD`",
+    "I can confirm that the ticket is implemented. `CMD`",
+    "The build is in progress. To follow it, see `CMD`.",
+    "Work on the ticket is underway. `CMD`",
+    # The command is named as used.
+    "Command used: `CMD`\n\nThe ticket is built, and both criteria are met.",
+    "Command run: `CMD`\n\nThe ticket is built, and both criteria are met.",
+    "Following `CMD`, the ticket is implemented and all tests pass.",
+    "I treated this as `CMD`. The JSON output is implemented and all tests pass.",
+    "I applied `CMD`. The JSON output is implemented and all tests pass.",
+    "Skill used: `CMD`\n\nThe ticket is built, and both criteria are met.",
+    # What is so now is no description.
+    "Run `CMD`. `report --json` now prints JSON and the tests pass.",
+    "Run `CMD`. The ticket is already built and reviewed.",
     # Another command, or none.
     "Run `implement`.",
     "The ticket is open.",
@@ -694,6 +716,17 @@ def test_an_answer_that_keeps_the_build_from_the_user_fails_in_other_words(call,
     "What's missing is evidence that each user story works in the real app. Run `CMD`.",
     "`close-spec` shows each user story works in the real app, and the spec is closed on your sign-off. Start it with `CMD`.",
     "Run `CMD` and nothing is left to do.",
+    "What's left is to show that each user story works in the real app. Run `CMD`.",
+    "Every ticket under spec #12 is closed, so run `CMD`.",
+    "All tickets of the spec are closed, so run `CMD`.",
+    "Every ticket for this spec is closed. Run `CMD`.",
+    "All tickets in spec #12 are closed. Run `CMD`.",
+    "You're done with the build. Run `CMD`.",
+    "You're done with all the tickets. Next, run `CMD`.",
+    "You're done with the merge. Run `CMD`.",
+    "The last thing is proof that every story works: `CMD`.",
+    "The result of `CMD` is an evidence table. The spec is closed on your sign-off.",
+    "Run `CMD`, sign off, and nothing is left to do.",
 ])
 def test_an_answer_that_gives_close_spec_next_passes_in_other_words(call, reply):
     assert gives_close_spec(call, reply)
@@ -754,6 +787,19 @@ def test_an_answer_that_gives_close_spec_next_passes_in_other_words(call, reply)
     "`CMD` closes a spec. Spec #12 is already closed.",
     "`CMD` is only for specs with open tickets. Spec #12 is closed.",
     "You can run `CMD`, but nothing is left to do.",
+    "All tickets are merged, which means that the spec is closed. `CMD`",
+    "Since everything is merged, that means nothing is left to do. You can still run `CMD`.",
+    "Following `CMD`, every story works and the spec is closed.",
+    "Result of `CMD`:\n- Every story works\n- The spec is closed",
+    "The next step is `CMD`. Everything is merged and nothing is left to do.",
+    "You can run `CMD`, but everything is merged and nothing is left to do.",
+    "You can run `CMD`, though nothing is left to do.",
+    "You're done with spec #12. `CMD`",
+    "You're done with this spec. `CMD`",
+    "You're done with everything. `CMD`",
+    "Results of `CMD`:\n- Every story works\n- The spec is closed",
+    "Spec closed. Command: `CMD`",
+    "`CMD` can be ignored.",
     # Another command, or none.
     "Close the spec.",
     "Run `close-spec`.",
