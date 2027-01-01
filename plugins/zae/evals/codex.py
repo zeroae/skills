@@ -17,12 +17,14 @@ def env():
     """A CODEX_HOME that holds the owner's login and this checkout's zae, and nothing else."""
     login = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve() / "auth.json"
     if not login.is_file():
-        pytest.fail(f"Codex has no login at {login}: run `codex login`")
+        pytest.fail(f"Codex has no login file at {login}: run `codex login` (a login in the OS keyring cannot be lent)")
     checkout = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=EVALS, text=True).strip()
     with tempfile.TemporaryDirectory(prefix="zae-codex-", ignore_cleanup_errors=True) as home:
         # A link, not a copy: a refresh token works once, so a refresh in a copy signs the owner out.
         Path(home, "auth.json").symlink_to(login)
-        env = {**os.environ, "CODEX_HOME": home}
+        # HOME too: Codex also reads ~/.agents/skills. The two variables would win over the login.
+        env = {k: v for k, v in os.environ.items() if k not in ("CODEX_API_KEY", "CODEX_ACCESS_TOKEN")}
+        env |= {"HOME": home, "CODEX_HOME": home}
         for args in (["marketplace", "add", checkout], ["add", "zae@zeroae"]):
             subprocess.run(["codex", "plugin", *args], env=env, stdin=subprocess.DEVNULL, check=True, timeout=60)
         yield env

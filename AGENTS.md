@@ -15,7 +15,7 @@ Run 2 and 3 in full for every such change, also when it looks unrelated to what 
 - **A host eval fails:** run the same file in a worktree of `main` too (`git worktree add --detach <dir> origin/main`), and give both results in the pull request. Some cases fail now and then on `main` as well.
 - **A host eval cannot run** (no login, no CLI, no quota): leave the pull request a draft, and report the eval as a blocker, with the reason.
 
-`codex.py` and `antigravity.py` install the checkout they are in into a temporary home that borrows only the owner's login, so the owner's own plugins stay as they are. Leave the owner's Codex and Antigravity installs alone.
+Both files install the checkout they are in into a temporary home. Leave the owner's own Codex and Antigravity installs as they are.
 
 Run `claude plugin eval` in a clean environment. Started from inside a Claude Code session, it inherits that session's `CLAUDE_CODE_*` variables, and every Bash command in the eval then exits 1 on a read-only `cwd-*` file:
 

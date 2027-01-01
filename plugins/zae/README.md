@@ -223,10 +223,11 @@ output. The install test skips when the Codex CLI is absent.
 
 For live evaluations, sign in to Codex and run
 `uv run pytest -q plugins/zae/evals/codex.py`. It installs this checkout into
-a temporary `CODEX_HOME` with your login linked in, so your own plugins,
-settings and hook approvals are neither used nor changed. Nobody has approved
-the hook in that home, so the sessions run with
-`--dangerously-bypass-hook-trust`; zae's hook is the only one there. The eval uses three read-only
+a temporary `HOME` and `CODEX_HOME` with your login linked in, so your own
+plugins, skills, settings and hook approvals are neither used nor changed. The
+login must be in `auth.json`, not in the OS keyring. Nobody has approved the
+hook in that home, so the sessions run with `--dangerously-bypass-hook-trust`;
+zae's hook is the only one there. The eval uses three read-only
 Codex sessions on your account in throwaway ledger repos. They check the
 command for a build request, the next step after a merge, and an explicit
 `$zae:close-spec` request with an open ticket.

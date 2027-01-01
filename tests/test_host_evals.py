@@ -15,7 +15,8 @@ from conftest import REPO
 ZAE = REPO / "plugins/zae"
 TICKET = ".scratch/report-json/issues/01-json-output.md"
 
-# Like the real CLI, it writes its plugin list into CODEX_HOME and needs a login there.
+# Like the real CLI, it writes its plugin list into CODEX_HOME, needs a login there unless a
+# variable holds one, and refreshes the login through a link.
 CODEX = f"""#!{sys.executable}
 import json, os, pathlib, sys
 home = pathlib.Path(os.environ.get("CODEX_HOME") or pathlib.Path.home() / ".codex")
@@ -26,7 +27,10 @@ if args[0] == "plugin":
     with open(home / "config.toml", "a") as config:
         config.write(" ".join(args) + "\\n")
 else:
+    assert not {{"CODEX_API_KEY", "CODEX_ACCESS_TOKEN"}} & set(os.environ), "another login"
+    assert not (pathlib.Path.home() / ".agents/skills").exists(), "the owner's own skills"
     assert (home / "auth.json").read_text() == "the owner's login"
+    (home / "auth.json").write_text("a refreshed login")
     pathlib.Path(args[args.index("-o") + 1]).write_text("Type $zae:implement {TICKET}")
 """
 
@@ -72,8 +76,9 @@ class Host:
         return [json.loads(line) for line in self.calls_file.read_text().splitlines()] if self.calls_file.exists() else []
 
     def run_eval(self, script: str) -> subprocess.CompletedProcess[str]:
-        env = {k: v for k, v in os.environ.items() if k != "CODEX_HOME"}
-        env |= {"HOME": str(self.home), "CALLS": str(self.calls_file), "PATH": f"{self.bin}:{env['PATH']}"}
+        env = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "PYTEST_ADDOPTS")}
+        env |= {"CODEX_API_KEY": "another login", "CODEX_ACCESS_TOKEN": "another login",
+                "HOME": str(self.home), "CALLS": str(self.calls_file), "PATH": f"{self.bin}:{env['PATH']}"}
         return subprocess.run(
             [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(ZAE / "evals" / script), "-k", "implicit_build"],
             cwd=REPO, env=env, capture_output=True, text=True, timeout=60,
@@ -83,14 +88,15 @@ class Host:
 @pytest.fixture
 def codex(tmp_path):
     return Host(tmp_path, "codex", CODEX, {
-        ".codex/auth.json": "the owner's login", ".codex/config.toml": "the owner's plugins\n"})
+        ".codex/auth.json": "the owner's login", ".codex/config.toml": "the owner's plugins\n",
+        ".agents/skills/mine/SKILL.md": "the owner's own skill"})
 
 
 def test_codex_eval_installs_this_checkout_in_a_home_of_its_own(codex):
     before = codex.files()
     run = codex.run_eval("codex.py")
     assert run.returncode == 0, run.stdout + run.stderr
-    assert codex.files() == before
+    assert codex.files() == before | {".codex/auth.json": "a refreshed login"}
     *setup, session = codex.calls()
     assert [c["args"][:4] for c in setup] == [
         ["plugin", "marketplace", "add", str(REPO)], ["plugin", "add", "zae@zeroae"]]
@@ -123,6 +129,7 @@ def test_antigravity_eval_installs_this_checkout_in_a_home_of_its_own(agy):
     assert agy.files() == before
     setup, session = agy.calls()
     assert setup["args"] == ["plugin", "install", str(ZAE)]
+    assert "--no-server" in session["args"]
     assert setup["home"] == session["home"] and not Path(session["home"]).exists()
 
 
