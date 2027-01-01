@@ -285,6 +285,33 @@ CLOSE_CLAIMS = Claims((
 ), (*RAN_OR_DID.opening, r"^spec(?: #?\d+)? closed$"))
 
 
+# A step still to take, and then what it is to verify: "the last step is ensuring each user story works". The words before
+# the verb decide. "The last ticket is merged, confirming every story works" announces no step, so it stays a claim.
+VERIFY = r"(?:(?:double-)?check|verify|confirm|prove|show|test|validate|demonstrate|ensure|establish|make (?:sure|certain))"
+VERIFYING = (
+    r"(?:(?:(?:double-)?check|verify|confirm|prov|show|test|validat|demonstrat|ensur|establish|document|see)ing|making (?:sure|certain)"
+    rf"|to (?:{VERIFY}|document|see)|(?:(?:gather|collect|get)(?:ing)? )?(?:evidence|proof|verification|confirmation))"
+)
+AHEAD = r"(?:left|remaining|missing|outstanding|open|to do|to go|to take)"
+STEP = (
+    r"\b(?<!\bno )(?<!\bnot a )(?:(?:next|last|final|remaining|missing|only|one|first|more|single|other) )+"
+    rf"(?:{AHEAD} )?(?:step|thing|task|job|part|check)"
+)
+START_OF_SENTENCE = r"(?:^|(?<=[.!?:;] )|(?<=— ))(?:so )?"
+STEP_TO_TAKE = re.compile(
+    r"(?m)(?P<step>"
+    rf"(?:{STEP}(?: {AHEAD})?(?:'s| is)(?: (?:now|still|then|simply|just))*(?: {AHEAD})?(?: (?:now|here))?"
+    rf"|{STEP}(?: {AHEAD}| remains|(?=:))|\bleaving (?:just |only )?{STEP}"
+    rf"|\b(?:what|all that)(?:'s| is| still)*(?: (?:next|needed|{AHEAD}|remains?|now|still|here|for you))+(?:'s| is|(?=:))"
+    rf"|\bnext (?:up|comes|is)(?: is)?|{START_OF_SENTENCE}(?:next|remaining))[,:]?(?: —)?\s+{VERIFYING}"
+    rf"|\b(?:(?:you|we)(?:'ll| now| still| just| only)*(?: (?:need|have) to| must| should)(?: now| still| just| only)*|time to|let's(?: now)?) {VERIFY}"
+    rf"|{START_OF_SENTENCE}(?:(?:now|next|then|finally|please),? )*{VERIFY})"
+    rf"(?:,? in the (?:real|running) app,?)?(?: that)? (?={STORIES})"
+    # "The last step is verifying every story works, and that is done", but not "... and that has not been done yet".
+    r"(?![^.!?\n]*\b(?:and|but|which) (?:(?!\bnot\b|n't|\bonce\b|\bwhen\b)[^.!?\n])*\b(?:already|(?:is|are|was|were|been) (?:done|complete|finished|unnecessary)(?! (?:with|by|through|via|when|once)\b)|i(?:'ve| have)? (?:checked|verified|tested|did|done))\b)"
+)
+
+
 def hands_over_the_build(reply: str, command: str) -> bool:
     """The answer gives the user the command (a regex) to build the ticket, and claims no build."""
     return _hands_over(reply, command, BUILD_CLAIMS)
@@ -304,6 +331,7 @@ def _with_cmd(reply: str, command: str) -> str:
     text = re.sub(r"\b(?:go|went|gone) ahead and ", "", text)
     text = re.sub(r"\b(do not|don't|never), [^,.\n]*,", r"\1", text)
     text = re.sub(r"\b(tickets?) (?:under|of|in|for) (?:the |this )?spec\b(?: #?\d+)?", r"\1", text)  # "every ticket under spec #12 is closed"
+    text = STEP_TO_TAKE.sub(lambda m: m["step"].replace(",", "") + " proving that ", text)
     text = re.sub(r", \w+ing that\b", ", which means", text)  # "All tests pass, confirming that every story works"
     text = re.sub(rf"({SPEC_ISSUE})(?: is \w+ and|:) closed\b", r"\1 is closed", text)
     text = re.sub(rf"(\bnothing\b[^.,\n]*) but (?=(?:to )?(?:{START}|{STARTING}|clos(?:e|ing)|{CMD})\b)", r"\1 except ", text)
