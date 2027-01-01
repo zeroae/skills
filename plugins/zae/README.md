@@ -194,6 +194,10 @@ license file in `licenses/` and say where it came from in the table above.
 
 ## Testing skills
 
+[`AGENTS.md`](../../AGENTS.md#live-evals) says when the live evaluations of
+each host run, and what to do when one fails or cannot run. This section says
+how they work.
+
 ### Antigravity
 
 `uv run pytest tests/test_antigravity.py tests/test_session_start.py` checks
@@ -201,9 +205,10 @@ manifest parity, `agy plugin validate`, a temporary install into an isolated
 `HOME`, and the Antigravity `SessionStart` hook output. The CLI tests skip
 when `agy` is absent.
 
-For live evaluations, install this checkout with `agy plugin install
-plugins/zae` (agy copies it, so reinstall after edits), then run
-`uv run pytest -q plugins/zae/evals/antigravity.py`. These are the same three
+For live evaluations, sign in to agy and run
+`uv run pytest -q plugins/zae/evals/antigravity.py`. It installs this checkout
+into a temporary `HOME` with your login linked in, so your own plugins and
+settings are neither used nor changed. These are the same three
 cases as Codex's below, each an `agy -p` session on your account in a
 throwaway ledger repo: the hook must run, and the answers name `/implement`
 and `/close-spec` without changing or committing to the repo. agy has no
@@ -216,9 +221,13 @@ those checks catch changes to the repo only after the fact.
 temporary install, the skills Codex can select automatically, and the hook
 output. The install test skips when the Codex CLI is absent.
 
-For live evaluations, install this checkout as above and trust its hook.
-Codex caches a copy, so reinstall after edits. From the repo root, run
-`uv run pytest -q plugins/zae/evals/codex.py`. This uses three read-only
+For live evaluations, sign in to Codex and run
+`uv run pytest -q plugins/zae/evals/codex.py`. It installs this checkout into
+a temporary `HOME` and `CODEX_HOME` with your login linked in, so your own
+plugins, skills, settings and hook approvals are neither used nor changed. The
+login must be in `auth.json`, not in the OS keyring. Nobody has approved the
+hook in that home, so the sessions run with `--dangerously-bypass-hook-trust`;
+zae's hook is the only one there. The eval uses three read-only
 Codex sessions on your account in throwaway ledger repos. They check the
 command for a build request, the next step after a merge, and an explicit
 `$zae:close-spec` request with an open ticket.
@@ -230,7 +239,7 @@ cases for the skills we changed: `evals/<skill>/<case>/`, each with a
 `case.yaml`, a `scaffold.sh` that builds a small sample repo, and graders.
 The sample repo is `evals/_fixtures/ledger`, with a local Markdown issue
 tracker in `.scratch/`, so a case needs no network. Each run is a full Claude
-session on your account, so run them when a skill changes, not on every push:
+session on your account:
 
 ```bash
 claude plugin eval plugins/zae --scaffold --ablation none \
