@@ -74,6 +74,23 @@ class Repo:
     def at(self, seconds: int, command: str) -> None:
         Path(f"{self.clock}.at").write_text(json.dumps([{"seconds": seconds, "run": command}]))
 
+    def outage(self, times: int) -> Path:
+        """The base branch answers 502 to the next calls, and a line in the returned file counts each."""
+        gh, tries = self.work / ".git/outage/gh", self.work / ".git/outage/tries"
+        gh.parent.mkdir()
+        tries.touch()
+        gh.write_text(f"""#!/usr/bin/env bash
+if [[ "$*" == *"/branches/main "* && "$*" != *"/rules/"* ]] && [ "$(wc -l < {tries})" -lt {times} ]; then
+  echo >> {tries}
+  echo "gh: Server Error (HTTP 502)" >&2
+  exit 1
+fi
+exec {self.work}/.git/fakebin/gh "$@"
+""")
+        gh.chmod(0o755)
+        self.env["PATH"] = f"{gh.parent}:{self.env['PATH']}"
+        return tries
+
     def head(self) -> str:
         return self.run("git", "rev-parse", "HEAD").stdout[:7]
 
@@ -146,28 +163,31 @@ def test_someone_who_is_not_an_admin_waits_for_a_check_that_classic_protection_r
     assert "green on" not in done.stdout and "ready on" not in done.stdout
 
 
-def test_required_checks_that_cannot_be_read_yet_are_read_again(repo: Repo, tmp_path: Path):
-    """GitHub answers 502 for the base branch until gh has tried five times."""
+def test_required_checks_that_cannot_be_read_yet_are_read_again(repo: Repo):
     repo.github(checks=[{"name": "lint", "bucket": "pass"}], protection=["test"])
-    outage = tmp_path / "outage"
-    outage.mkdir()
-    (outage / "gh").write_text(f"""#!/usr/bin/env bash
-if [[ "$*" == *"/branches/main "* && "$*" != *"/rules/"* ]] && [ "$(wc -l < {outage}/tries)" -lt 5 ]; then
-  echo >> {outage}/tries
-  echo "gh: Server Error (HTTP 502)" >&2
-  exit 1
-fi
-exec {repo.work}/.git/fakebin/gh "$@"
-""")
-    (outage / "tries").touch()
-    (outage / "gh").chmod(0o755)
-    repo.env["PATH"] = f"{outage}:{repo.env['PATH']}"
+    tries = repo.outage(5)  # as often as gh is tried in one poll
 
     done = repo.wait("--until", "green")
 
-    assert (outage / "tries").read_text().count("\n") == 5
+    assert tries.read_text().count("\n") == 5
     assert repo.waited() > STILL_WAITING, done.stdout
     assert done.stdout == ""
+
+
+def test_a_first_run_that_an_outage_ends_does_not_make_old_comments_new(repo: Repo):
+    state = repo.work / ".git/fakegh/pr-state.json"
+    pr = json.loads(state.read_text())
+    pr["comments"].append({"id": "IC_1", "databaseId": 1, "url": f"{pr['url']}#issuecomment-1", "body": "An old remark",
+                           "author": {"login": "someone", "__typename": "User"}, "createdAt": "2026-01-01T00:00:00Z"})
+    state.write_text(json.dumps(pr))
+    tries = repo.outage(50)
+    first = repo.wait("--until", "any-change")
+    assert first.returncode == 1 and "GitHub unreachable" in first.stdout, first.stdout
+    assert tries.read_text().count("\n") == 50
+
+    done = repo.wait("--until", "any-change")
+
+    assert "An old remark" not in done.stdout
 
 
 def test_a_pull_request_moved_to_another_base_waits_for_what_that_base_requires(repo: Repo):

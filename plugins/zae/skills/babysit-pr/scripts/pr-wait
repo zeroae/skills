@@ -306,6 +306,14 @@ class Watcher:
         self.save()
         sys.exit(code)
 
+    def give_up(self, line: str) -> NoReturn:
+        """Stop because GitHub did not answer. Until a first poll has recorded what
+        exists there is nothing to save: the next run would report all of it as new."""
+        self.say(line)
+        if not self.baseline:
+            self.save()
+        sys.exit(1)
+
     def fetch_pr(self) -> Json:
         proc = gh([
             "api", "graphql", "-f", f"query={QUERY}",
@@ -540,11 +548,11 @@ class Watcher:
                 failures = 0
             except GhError as error:
                 if not error.transient:
-                    self.finish(1, [f"pr-wait stopped: {error}"])
+                    self.give_up(f"pr-wait stopped: {error}")
                 failures += 1
                 log(f"poll failed ({failures}/{MAX_FAILED_POLLS}): {error}")
                 if failures >= MAX_FAILED_POLLS:
-                    self.finish(1, [f"pr-wait stopped: GitHub unreachable for {failures} polls: {error}"])
+                    self.give_up(f"pr-wait stopped: GitHub unreachable for {failures} polls: {error}")
             else:
                 self.save()
                 if self.baseline:
