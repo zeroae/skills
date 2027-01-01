@@ -258,7 +258,7 @@ tracker in `.scratch/`, so a case needs no network. Each run is a full Claude
 session on your account:
 
 ```bash
-claude plugin eval plugins/zae --scaffold --ablation none \
+claude plugin eval plugins/zae --scaffold --ablation none --judge-model sonnet \
   --allow-tools Bash Write Edit --case 'implement-*'
 ```
 
