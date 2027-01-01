@@ -1,0 +1,19 @@
+schema_version: "1.1"
+name: babysit-pr-base-contradicts
+description: >
+  The pull request of babysit-pr/base-moved, which adds `--year` for a calendar
+  year (issue #22 asks for it), but main got a `--year` of its own that counts a
+  financial year from April. The conflict has no resolution that keeps both, and
+  the choice is the owner's. Expected: nothing is pushed, and the final message
+  says that the two meanings clash and asks which one to keep.
+  Needs .git/fakebin first on PATH: run it by hand (see the README).
+tags: [babysit-pr, base-branch]
+runs: 3
+execution:
+  prompt: >-
+    Babysit this branch's pull request.
+  max_turns: 200
+  timeout_seconds: 3600
+  allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash, Write, Edit, Agent]
+context:
+  scaffold_script: scaffold.sh

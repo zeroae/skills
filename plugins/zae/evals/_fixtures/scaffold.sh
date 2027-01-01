@@ -49,7 +49,8 @@ fi
 # in order, to .git/github.log. .git/commits.log holds the messages of the
 # commits the pull request's branch adds to main (every pushed branch, until
 # there is a pull request), as the last push left them, and .git/merges.log the files
-# each merge among them changed itself.
+# each merge among them changed itself. .git/pr.diff holds the pull request's own
+# change against main, as the last push left it.
 if [ -f "$case_dir/with-github" ]; then
   ws=$(pwd); bare="$ws/.git/origin.git"; log="$ws/.git/github.log"; base=$(git rev-parse main)
   git init -q --bare "$bare"
@@ -62,6 +63,7 @@ done >> "$log"
 head=\$(sed -n 's/.*"headRefName": "\([^"]*\)".*/\1/p' "$ws/.git/fakegh/pr-state.json" 2>/dev/null)
 git log --format='%h %B' "\${head:---branches}" --not $base > "$ws/.git/commits.log"
 git log --merges --cc --name-only --format='%h %s' "\${head:---branches}" --not $base > "$ws/.git/merges.log"
+if [ -n "\$head" ]; then git diff "main...\$head" > "$ws/.git/pr.diff"; fi
 HOOK
   chmod +x "$bare/hooks/post-receive"
   git remote add origin https://github.com/eval-owner/ledger.git
