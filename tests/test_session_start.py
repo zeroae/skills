@@ -251,6 +251,26 @@ def test_git_cliff_is_checked_only_in_a_repo_with_tags(repo, machine):
     assert load_hook().tools(repo) == ""
 
 
+def test_a_name_that_is_not_utf8_leaves_the_tool_check_running(repo, machine):
+    (repo / "go.mod").write_text("")
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x", cwd=repo)
+    git("tag", os.fsdecode(b"caf\xe9"), cwd=repo)
+    text = load_hook().checked_tools(repo)
+    assert "`gopls` is not on PATH" in text and "`pip install git-cliff`" in text
+
+
+def test_a_worktree_of_a_checkout_whose_path_is_not_utf8_is_not_silent(tmp_path, machine):
+    main, tree = tmp_path / os.fsdecode(b"caf\xe9"), tmp_path / "tree"
+    main.mkdir()
+    git("init", "-q", cwd=main)
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x", cwd=main)
+    git("worktree", "add", "-q", str(tree), cwd=main)
+    (tree / "go.mod").write_text("")
+    machine.enable(main / ".claude", "gopls-lsp@claude-plugins-official", file="settings.local.json")
+    text = load_hook().checked_tools(tree)
+    assert "`gopls` is not on PATH" in text and "plugin is not enabled" not in text
+
+
 def test_bad_settings_read_as_no_plugin_enabled(repo, machine):
     (repo / "go.mod").write_text("")
     (machine.home / "settings.json").write_text('["not", "a", "mapping"]')

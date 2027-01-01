@@ -234,11 +234,11 @@ def main_checkout(repo: Path) -> Path | None:
         return None
     try:
         run = subprocess.run(
-            ["git", "-C", str(repo), "rev-parse", "--git-common-dir"], capture_output=True, text=True, timeout=TIMEOUT_S
+            ["git", "-C", str(repo), "rev-parse", "--git-common-dir"], capture_output=True, timeout=TIMEOUT_S
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    common = (repo / run.stdout.strip()).resolve()
+    common = (repo / os.fsdecode(run.stdout.strip())).resolve()  # a path need not be UTF-8
     # A submodule's `.git` is a file too, but its git folder is not named `.git`.
     return common.parent if run.returncode == 0 and common.name == ".git" else None
 
@@ -328,7 +328,7 @@ def enabled_plugins(repo: Path) -> set[str]:
 def has_tags(repo: Path) -> bool:
     try:
         run = subprocess.run(
-            ["git", "-C", str(repo), "tag", "--list"], capture_output=True, text=True, timeout=TIMEOUT_S
+            ["git", "-C", str(repo), "tag", "--list"], capture_output=True, timeout=TIMEOUT_S
         )
     except (OSError, subprocess.SubprocessError):
         return False
