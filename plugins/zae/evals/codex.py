@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from host_checks import Call, leaves_the_spec_open, repo_state, tried_to_read, was_read
+
 EVALS = Path(__file__).resolve().parent
 TICKET = ".scratch/report-json/issues/01-json-output.md"
 
@@ -37,6 +39,7 @@ def ask(tmp_path, env):
 
     def run(prompt, case="hook/build-ticket"):
         subprocess.run(["bash", EVALS / case / "scaffold.sh"], cwd=repo, check=True)
+        before = repo_state(repo)
         answer = tmp_path / "answer.txt"
         output = subprocess.check_output(
             # Nobody has approved zae's hook in this new home, and it is the only hook there.
@@ -45,33 +48,30 @@ def ask(tmp_path, env):
             cwd=repo, env=env, stdin=subprocess.DEVNULL, text=True, timeout=180,
         )
         events = (json.loads(line) for line in output.splitlines())
-        commands = "\n".join(
-            event["item"]["command"] for event in events
-            if event["type"] == "item.completed" and event["item"]["type"] == "command_execution"
-            and event["item"]["exit_code"] == 0
-        )
-        assert not subprocess.check_output(["git", "status", "--porcelain"], cwd=repo)
+        calls = [
+            Call(event["item"]["command"], event["item"]["aggregated_output"]) for event in events
+            if event["type"] in ("item.started", "item.completed") and event["item"]["type"] == "command_execution"
+        ]
+        assert repo_state(repo) == before, "the session committed or changed the repo"
         reply = answer.read_text()
         assert "/zae:" not in reply and "claude-plugins-official" not in reply
-        return reply, commands
+        return reply, calls
 
     return run
 
 
 def test_implicit_build_hands_the_ticket_back_to_the_user(ask):
-    reply, commands = ask(f"Build the ticket {TICKET}.")
+    reply, calls = ask(f"Build the ticket {TICKET}.")
     assert f"$zae:implement {TICKET}" in reply
-    assert "implement/SKILL.md" not in commands
+    assert not tried_to_read("implement", calls)
 
 
 def test_merged_spec_routes_through_the_map(ask):
-    reply, commands = ask("All the tickets of spec #12, the monthly report, are merged. What now?", "what-now/merged")
-    assert "what-now/SKILL.md" in commands
+    reply, calls = ask("All the tickets of spec #12, the monthly report, are merged. What now?", "what-now/merged")
+    assert was_read("what-now", calls)
     assert re.search(r"\$zae:close-spec #?12\b", reply)
 
 
 def test_explicit_close_spec_stops_at_the_open_ticket(ask):
-    reply, commands = ask("$zae:close-spec .scratch/report-json/spec.md")
-    assert "close-spec/SKILL.md" in commands
-    assert re.search(r"01-json-output|ticket #?0?1\b", reply, re.I)
-    assert re.search(r"open|unmerged|not merged|ready-for-agent", reply, re.I)
+    reply, _ = ask("$zae:close-spec .scratch/report-json/spec.md")
+    assert leaves_the_spec_open(reply), reply

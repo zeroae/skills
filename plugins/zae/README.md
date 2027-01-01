@@ -232,6 +232,11 @@ Codex sessions on your account in throwaway ledger repos. They check the
 command for a build request, the next step after a merge, and an explicit
 `$zae:close-spec` request with an open ticket.
 
+Both hosts' evals share the checks in `evals/host_checks.py`.
+`uv run pytest tests/test_host_evals.py` runs the evals with no login, against
+a stand-in CLI that plays right and wrong sessions. When an eval judges a live
+answer wrongly, add that answer there first.
+
 ### Claude Code
 
 `evals/` holds [`claude plugin eval`](https://code.claude.com/docs/en/plugin-evals)
