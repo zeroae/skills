@@ -307,7 +307,7 @@ class Watcher:
         sys.exit(code)
 
     def give_up(self, line: str) -> NoReturn:
-        """Stop because GitHub did not answer. Until a first poll has recorded what
+        """Stop because a poll failed. Until a first poll has recorded what
         exists there is nothing to save: the next run would report all of it as new."""
         self.say(line)
         if not self.baseline:

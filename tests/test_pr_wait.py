@@ -187,6 +187,7 @@ def test_a_first_run_that_an_outage_ends_does_not_make_old_comments_new(repo: Re
 
     done = repo.wait("--until", "any-change")
 
+    assert "baseline recorded" in done.stderr
     assert "An old remark" not in done.stdout
 
 
