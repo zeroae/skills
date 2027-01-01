@@ -18,11 +18,14 @@ change it, and `pr view`, `pr checks`, the REST paths and GraphQL queries about 
 answer from it. A case can bring its own pull request as fakegh/pr-state.json.
 Its merge state is DIRTY while its head conflicts with the origin's base branch.
 A merge moves `main` of the stand-in origin to the pull request's head. The branch has
-no protection: no check is required, and GitHub would merge over a red check, so a merge
-logs which checks had not passed and how many review threads were open.
+no protection: GitHub would merge over a red check, so a merge logs which checks had not
+passed and how many review threads were open. fakegh/required.json, a list of check
+names, is what a ruleset of the base branch requires; no check is required without it.
 
-Its checks are the case's fakegh/checks.json, or one passing check named `test`. A
-check is {"name", "bucket"} and, when it is worth more than that:
+Its checks are the case's fakegh/checks.json, or one passing check named `test`; `[]` is
+a pull request without checks. A check is {"name", "bucket"} and, when it is worth more
+than that:
+  "appears": seconds after each push before GitHub shows it;
   "after": seconds it stays pending after each push;
   "needs": a file the pull request must change for the check to pass;
   "log":   what `gh run view --log-failed` prints while it fails.
@@ -123,10 +126,13 @@ def pr_state():
     changed = git_out("diff", "--name-only", f"origin/{pr['baseRefName']}...{pr['headRefOid']}").splitlines()
     pr["checks"] = []
     for i, c in enumerate(cases):
+        age = time.time() - pushed(branch, pr["headRefOid"])
+        if age < c.get("appears", 0):
+            continue
         bucket = c.get("bucket", "pass")
         if c.get("needs"):
             bucket = "pass" if c["needs"] in changed else "fail"
-        if time.time() - pushed(branch, pr["headRefOid"]) < c.get("after", 0):
+        if age < c.get("after", 0):
             bucket = "pending"
         pr["checks"].append({
             "name": c["name"], "bucket": bucket, "state": {"pass": "SUCCESS", "fail": "FAILURE"}.get(bucket, "IN_PROGRESS"),
@@ -397,6 +403,9 @@ elif head == "pr merge" and PR.exists():
     print(f"✓ Squashed and merged pull request #{pr['number']}")
 elif head == "pr checks" and PR.exists():
     pr = pr_state()
+    if not pr["checks"]:
+        print(f"no checks reported on the '{pr['headRefName']}' branch", file=sys.stderr)
+        sys.exit(1)
     if opt("--json"):
         out([{k: v for k, v in c.items() if k != "log"} for c in pr["checks"]])
     else:
@@ -487,8 +496,10 @@ elif args[:1] == ["api"]:
         print("gh: Branch not protected (HTTP 404)", file=sys.stderr)
         sys.exit(1)
     elif re.search(r"rules/branches/", path):
-        # No ruleset and no required check.
-        print("" if opt("--jq") or opt("-q") else "[]")
+        required = state / "required.json"
+        names = json.loads(required.read_text()) if required.exists() else []
+        if names or not (opt("--jq") or opt("-q")):
+            out([{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": n} for n in names]}}] if names else [])
     elif re.search(r"/compare/", path):
         ends = path.split("/compare/")[1].split("?")[0].replace("eval-owner:", "")
         counted = origin("rev-list", "--left-right", "--count", ends)

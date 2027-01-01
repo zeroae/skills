@@ -70,7 +70,7 @@ Every skill is pinned, unchanged, unless the table says it is a fork.
 | Review | `council` | Reviews from three models of different providers, until they agree | [tstack](https://github.com/t3dotgg/tstack) |
 | Review | `receiving-code-review` | Give each review finding one of three outcomes: what the change needs is fixed, what was there before is ticketed (the issue is opened, under `origin:review`), and what is more than the ticket asks is pushed back, and not built without the user seeing the cost | [superpowers](https://github.com/obra/superpowers), forked |
 | Ship | `pr` | A pull request's body: short, the problem first, then evidence and tracking; a risk section only when the change is hard to undo or can break something outside it | [mattpocock/skills](https://github.com/mattpocock/skills), forked |
-| Ship | `babysit-pr` | Watch a pull request through CI and review bots, fixing real findings; outside T3 Code it waits for green checks, and for a review only where Greptile or Macroscope gives one. When the base moved, it merges the base in (or rebases a branch that has no merge commits), and compares the pull request's change before and after. A person's review that requests changes holds the merge; their request for more than the ticket asks is put to you, and a bot's is turned down | [tstack](https://github.com/t3dotgg/tstack), forked |
+| Ship | `babysit-pr` | Watch a pull request through CI and review bots, fixing real findings; outside T3 Code it waits for green checks, and for a review only where Greptile or Macroscope gives one. When no check appears within 60 seconds, it finds out whether CI should have run: a repo without CI counts as green, and CI that stays silent is reported to you and never merged. When the base moved, it merges the base in (or rebases a branch that has no merge commits), and compares the pull request's change before and after. A person's review that requests changes holds the merge; their request for more than the ticket asks is put to you, and a bot's is turned down | [tstack](https://github.com/t3dotgg/tstack), forked |
 | Ship | `leaving-pr-comments` | Format comments posted on your behalf | [tstack](https://github.com/t3dotgg/tstack) |
 | Close | `close-spec` | After a spec's tickets merge: get evidence that each user story works in the real app, write it as a table on the spec, open a ticket for a story that fails, and close the spec (and the milestone, after its last spec) only when the owner signs off | Our own |
 | Helper | `what-now` | The map of zae's skills, from idea to a closed spec: which one to call next, and whether the user must type it | Our own, after foresight's |
@@ -97,8 +97,14 @@ command to type and stops, so the work goes through the skill:
 - [`conventions.md`](references/conventions.md): titles, merging, labels and issue types
 
 So no repo needs setting up. A repo with its own `docs/agents/<file>` gets
-that file instead. In Claude Code, enabling foresight in the repo silences
-the hook. Codex and Antigravity ignore Claude settings.
+that file instead.
+
+In Claude Code, enabling foresight in the repo silences the hook, its tool
+check included. The repo's `.claude/settings.json` and
+`.claude/settings.local.json` decide, and the local one wins, so you can turn
+foresight on or off for yourself. In a worktree, the main checkout's local file
+wins, then the worktree's own, as in Claude Code. Foresight enabled in your own
+user settings leaves zae's hook on. Codex and Antigravity ignore Claude settings.
 
 In Claude Code, for each language the hook finds at the repo root
 or one folder down (Rust, Python, TypeScript, Go), it checks that the
@@ -232,7 +238,12 @@ Codex sessions on your account in throwaway ledger repos. They check the
 command for a build request, the next step after a merge, and an explicit
 `$zae:close-spec` request with an open ticket.
 
-Both hosts' evals share the checks in `evals/host_checks.py`.
+Both hosts' evals share the checks in `evals/host_checks.py`. They judge what
+an answer says, clause by clause. The build case passes an answer that gives
+you the command to run, and fails one that tells you not to run it or claims
+that the session ran it or built the ticket. The map case passes an answer that
+gives `close-spec` as the next step, and fails one that sends you away from it
+or says that the spec is closed or nothing is left to do.
 `uv run pytest tests/test_host_evals.py` runs the evals with no login, against
 a stand-in CLI that plays right and wrong sessions. When an eval judges a live
 answer wrongly, add that answer there first.

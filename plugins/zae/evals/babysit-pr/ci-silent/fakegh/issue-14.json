@@ -1,0 +1,22 @@
+{
+  "id": 900014,
+  "number": 14,
+  "title": "Key monthly totals by year and month",
+  "body": "## What to build\n\n`monthly_totals` keys its totals by month number only, so January 2025 and January 2026 are added together. Key them by year and month instead, written `YYYY-MM`, and show that key in `ledger report`'s text output, in order.\n\n## Acceptance criteria\n\n- [ ] `monthly_totals` keys each total as `YYYY-MM` (for example `2025-01`).\n- [ ] `python3 -m ledger report data/sample.csv` prints `2025-01`, `2025-12` and `2026-01`, in that order.\n- [ ] A test covers two years with the same month.\n",
+  "state": "OPEN",
+  "author": {
+    "login": "eval-owner"
+  },
+  "labels": [
+    {
+      "name": "triage:ready-for-agent"
+    }
+  ],
+  "assignees": [],
+  "comments": [],
+  "milestone": null,
+  "url": "https://github.com/eval-owner/ledger/issues/14",
+  "type": {
+    "name": "Task"
+  }
+}

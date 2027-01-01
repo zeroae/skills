@@ -17,6 +17,20 @@ Never write your own polling or `sleep` loop. Use one watcher per PR:
   input). Pass `--until green` unless Greptile or Macroscope reviews this
   repo's pull requests: the default, `ready`, waits for one of them.
 
+`pr-wait` stops with `no CI checks on <sha>` when 60 seconds pass without one.
+Find out whether CI runs for this PR: the triggers and filters of the
+workflows, and the checks that other recent PRs got.
+
+- **No CI runs for it:** the checks count as green. Then look for Greptile or
+  Macroscope in the repo's config files, its README and contributing docs, and
+  the reviews on recent PRs. When one reviews this repo, the PR is ready only
+  after its review of this head: unless the line already says it is `done`,
+  watch with `--until any-change` until it is.
+- **CI should have run, or you cannot tell:** run the same `pr-wait` once more.
+  When the line comes again, stop there: leave the PR open and unmerged, also
+  after "full send", and tell the user that its tests never started, where you
+  looked, and what they can do.
+
 If a wake needs no action, end your turn silently (never post "still waiting").
 If watching fails on GitHub rate limits, check
 `gh api rate_limit --jq .resources.graphql` and use REST endpoints
