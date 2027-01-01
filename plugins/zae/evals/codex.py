@@ -1,7 +1,9 @@
-"""Live Codex evaluations. Run explicitly with zae installed and its hook trusted."""
+"""Live Codex evaluations of this checkout's zae. Run explicitly, with Codex signed in."""
 import json
+import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -10,8 +12,24 @@ EVALS = Path(__file__).resolve().parent
 TICKET = ".scratch/report-json/issues/01-json-output.md"
 
 
+@pytest.fixture(scope="session")
+def env():
+    """A CODEX_HOME that holds the owner's login and this checkout's zae, and nothing else."""
+    login = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve() / "auth.json"
+    if not login.is_file():
+        pytest.fail(f"Codex has no login at {login}: run `codex login`")
+    checkout = subprocess.check_output(["git", "rev-parse", "--show-toplevel"], cwd=EVALS, text=True).strip()
+    with tempfile.TemporaryDirectory(prefix="zae-codex-", ignore_cleanup_errors=True) as home:
+        # A link, not a copy: a refresh token works once, so a refresh in a copy signs the owner out.
+        Path(home, "auth.json").symlink_to(login)
+        env = {**os.environ, "CODEX_HOME": home}
+        for args in (["marketplace", "add", checkout], ["add", "zae@zeroae"]):
+            subprocess.run(["codex", "plugin", *args], env=env, stdin=subprocess.DEVNULL, check=True, timeout=60)
+        yield env
+
+
 @pytest.fixture
-def ask(tmp_path):
+def ask(tmp_path, env):
     repo = tmp_path / "ledger"
     repo.mkdir()
 
@@ -19,8 +37,10 @@ def ask(tmp_path):
         subprocess.run(["bash", EVALS / case / "scaffold.sh"], cwd=repo, check=True)
         answer = tmp_path / "answer.txt"
         output = subprocess.check_output(
-            ["codex", "exec", "--ephemeral", "--sandbox", "read-only", "--json", "-o", answer, prompt],
-            cwd=repo, stdin=subprocess.DEVNULL, text=True, timeout=180,
+            # Nobody has approved zae's hook in this new home, and it is the only hook there.
+            ["codex", "exec", "--ephemeral", "--sandbox", "read-only", "--dangerously-bypass-hook-trust",
+             "--json", "-o", answer, prompt],
+            cwd=repo, env=env, stdin=subprocess.DEVNULL, text=True, timeout=180,
         )
         events = (json.loads(line) for line in output.splitlines())
         commands = "\n".join(
