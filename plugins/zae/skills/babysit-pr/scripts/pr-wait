@@ -232,21 +232,22 @@ def lock(repo: str, pr: int) -> Any:
 def required_checks(repo: str, base: str) -> set[str]:
     """Required check names for the base branch, from rulesets and classic branch
     protection. Knowing them up front means a required check that has not started
-    yet counts as pending, instead of green by omission."""
+    yet counts as pending, instead of green by omission. Classic protection comes
+    from the branch itself: `branches/<base>/protection` answers only repo admins,
+    and gives everyone else the 404 of a branch without protection."""
     sources = (
         (
             f"repos/{repo}/rules/branches/{base}",
             '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context',
         ),
-        (f"repos/{repo}/branches/{base}/protection/required_status_checks", ".contexts[]?, .checks[]?.context"),
+        (f"repos/{repo}/branches/{base}", ".protection.required_status_checks | .contexts[]?, .checks[]?.context"),
     )
     names: set[str] = set()
     for path, jq in sources:
         try:
             names.update(gh_lines(["api", path, "--jq", jq]))
         except GhError as error:
-            if "HTTP 404" not in str(error):  # 404 means no protection, which is normal
-                log(f"could not read required checks from {path}: {error}")
+            log(f"could not read required checks from {path}: {error}")
     return names
 
 

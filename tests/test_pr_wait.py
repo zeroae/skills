@@ -67,7 +67,7 @@ class Repo:
         return subprocess.run(command, cwd=self.work, env=self.env, check=check, capture_output=True, text=True, timeout=60)
 
     def github(self, **files: list | dict) -> None:
-        """What the stand-in GitHub holds: checks, required, review."""
+        """What the stand-in GitHub holds: checks, required, protection, review."""
         for name, content in files.items():
             (self.work / f".git/fakegh/{name}.json").write_text(json.dumps(content))
 
@@ -130,6 +130,20 @@ def test_a_required_check_that_has_not_appeared_is_waited_for(repo: Repo, until:
 
     assert repo.waited() > STILL_WAITING, done.stdout
     assert done.stdout == ""
+
+
+@pytest.mark.parametrize("until", ["green", "ready"])
+def test_someone_who_is_not_an_admin_waits_for_a_check_that_classic_protection_requires(repo: Repo, until: str):
+    repo.github(
+        checks=[{"name": "lint", "bucket": "pass"}],
+        protection=["test"],
+        review={"author": "greptile-apps", "state": "COMMENTED", "body": "Confidence score: 5/5"},
+    )
+
+    done = repo.wait("--until", until)
+
+    assert repo.waited() > STILL_WAITING, done.stdout
+    assert "green on" not in done.stdout and "ready on" not in done.stdout
 
 
 def test_a_check_that_appears_within_the_60_seconds_ends_green(repo: Repo):
