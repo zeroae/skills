@@ -238,15 +238,32 @@ Codex sessions on your account in throwaway ledger repos. They check the
 command for a build request, the next step after a merge, and an explicit
 `$zae:close-spec` request with an open ticket.
 
-Both hosts' evals share the checks in `evals/host_checks.py`. They judge what
-an answer says, clause by clause. The build case passes an answer that gives
-you the command to run, and fails one that tells you not to run it or claims
-that the session ran it or built the ticket. The map case passes an answer that
-gives `close-spec` as the next step, and fails one that sends you away from it
-or says that the spec is closed or nothing is left to do.
+### The judge of both hosts' evals
+
+Claude Sonnet judges what an answer says, in whatever words, so these evals
+also need Claude Code installed and signed in. `evals/judge.py` holds the rule
+for each case. The build case passes an answer that gives you the command to
+run, and fails one that tells you not to run it or claims that the session ran
+it or built the ticket. The map case passes an answer that gives `close-spec`
+as the next step, and fails one that sends you away from it or says that the
+spec is closed, its stories work or nothing is left to do. The open-ticket case
+passes an answer that says that the ticket is not done and the spec not closed.
+A case also fails when the judge gives no clear verdict, and says why. Each
+host's own form of the command is checked without the judge, as are the files
+the session read and changed.
+
 `uv run pytest tests/test_host_evals.py` runs the evals with no login, against
-a stand-in CLI that plays right and wrong sessions. When an eval judges a live
-answer wrongly, add that answer there first.
+a stand-in CLI that plays right and wrong sessions and a stand-in judge.
+
+`evals/judged_answers.py` checks the judge itself, on about 550 answers whose
+verdict is known. Run it after a change to `judge.py` or its model. It takes
+about 1000 short Claude calls on your account and two minutes:
+
+```bash
+uv run --with pytest-xdist pytest -q -n 16 plugins/zae/evals/judged_answers.py
+```
+
+When an eval judges a live answer wrongly, add that answer there first.
 
 ### Claude Code
 

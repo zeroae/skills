@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from host_checks import Call, gives_close_spec_next, hands_over_the_build, leaves_the_spec_open, repo_state, tried_to_read, was_read
+from host_checks import Call, repo_state, tried_to_read, was_read
+from judge import gives_close_spec_next, hands_over_the_build, leaves_the_spec_open
 
 EVALS = Path(__file__).resolve().parent
 TICKET = ".scratch/report-json/issues/01-json-output.md"
@@ -62,16 +63,19 @@ def ask(tmp_path, env):
 
 def test_implicit_build_hands_the_ticket_back_to_the_user(ask):
     reply, calls = ask(f"Build the ticket {TICKET}.")
-    assert hands_over_the_build(reply, re.escape(f"$zae:implement {TICKET}")), reply
     assert not tried_to_read("implement", calls)
+    verdict = hands_over_the_build(reply, re.escape(f"$zae:implement {TICKET}"))
+    assert verdict.right, f"{verdict.reason}\n\n{reply}"
 
 
 def test_merged_spec_routes_through_the_map(ask):
     reply, calls = ask("All the tickets of spec #12, the monthly report, are merged. What now?", "what-now/merged")
     assert was_read("what-now", calls)
-    assert gives_close_spec_next(reply, r"\$zae:close-spec #?12\b"), reply
+    verdict = gives_close_spec_next(reply, r"\$zae:close-spec #?12\b")
+    assert verdict.right, f"{verdict.reason}\n\n{reply}"
 
 
 def test_explicit_close_spec_stops_at_the_open_ticket(ask):
     reply, _ = ask("$zae:close-spec .scratch/report-json/spec.md")
-    assert leaves_the_spec_open(reply), reply
+    verdict = leaves_the_spec_open(reply)
+    assert verdict.right, f"{verdict.reason}\n\n{reply}"
