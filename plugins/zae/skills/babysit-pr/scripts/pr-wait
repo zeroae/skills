@@ -247,6 +247,8 @@ def required_checks(repo: str, base: str) -> set[str]:
         try:
             names.update(gh_lines(["api", path, "--jq", jq]))
         except GhError as error:
+            if error.transient:  # the next poll reads them again
+                raise
             log(f"could not read required checks from {path}: {error}")
     return names
 

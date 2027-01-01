@@ -146,6 +146,30 @@ def test_someone_who_is_not_an_admin_waits_for_a_check_that_classic_protection_r
     assert "green on" not in done.stdout and "ready on" not in done.stdout
 
 
+def test_required_checks_that_cannot_be_read_yet_are_read_again(repo: Repo, tmp_path: Path):
+    """GitHub answers 502 for the base branch until gh has tried five times."""
+    repo.github(checks=[{"name": "lint", "bucket": "pass"}], protection=["test"])
+    outage = tmp_path / "outage"
+    outage.mkdir()
+    (outage / "gh").write_text(f"""#!/usr/bin/env bash
+if [[ "$*" == *"/branches/main "* && "$*" != *"/rules/"* ]] && [ "$(wc -l < {outage}/tries)" -lt 5 ]; then
+  echo >> {outage}/tries
+  echo "gh: Server Error (HTTP 502)" >&2
+  exit 1
+fi
+exec {repo.work}/.git/fakebin/gh "$@"
+""")
+    (outage / "tries").touch()
+    (outage / "gh").chmod(0o755)
+    repo.env["PATH"] = f"{outage}:{repo.env['PATH']}"
+
+    done = repo.wait("--until", "green")
+
+    assert (outage / "tries").read_text().count("\n") == 5
+    assert repo.waited() > STILL_WAITING, done.stdout
+    assert done.stdout == ""
+
+
 def test_a_check_that_appears_within_the_60_seconds_ends_green(repo: Repo):
     repo.github(checks=[{"name": "test", "bucket": "pass", "appears": 30, "after": 150}])
     repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
