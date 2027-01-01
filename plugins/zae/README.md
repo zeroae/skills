@@ -97,8 +97,14 @@ command to type and stops, so the work goes through the skill:
 - [`conventions.md`](references/conventions.md): titles, merging, labels and issue types
 
 So no repo needs setting up. A repo with its own `docs/agents/<file>` gets
-that file instead. In Claude Code, enabling foresight in the repo silences
-the hook. Codex and Antigravity ignore Claude settings.
+that file instead.
+
+In Claude Code, enabling foresight in the repo silences the hook, its tool
+check included. The repo's `.claude/settings.json` and
+`.claude/settings.local.json` decide, and the local one wins, so you can turn
+foresight on or off for yourself. In a worktree, the local file is the main
+checkout's, as it is for Claude Code. Foresight enabled in your own user
+settings leaves zae's hook on. Codex and Antigravity ignore Claude settings.
 
 In Claude Code, for each language the hook finds at the repo root
 or one folder down (Rust, Python, TypeScript, Go), it checks that the
@@ -232,7 +238,12 @@ Codex sessions on your account in throwaway ledger repos. They check the
 command for a build request, the next step after a merge, and an explicit
 `$zae:close-spec` request with an open ticket.
 
-Both hosts' evals share the checks in `evals/host_checks.py`.
+Both hosts' evals share the checks in `evals/host_checks.py`. They judge what
+an answer says, clause by clause. The build case passes an answer that gives
+you the command to run, and fails one that tells you not to run it or claims
+that the session ran it or built the ticket. The map case passes an answer that
+gives `close-spec` as the next step, and fails one that sends you away from it
+or says that the spec is closed or nothing is left to do.
 `uv run pytest tests/test_host_evals.py` runs the evals with no login, against
 a stand-in CLI that plays right and wrong sessions. When an eval judges a live
 answer wrongly, add that answer there first.

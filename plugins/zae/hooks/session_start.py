@@ -11,8 +11,8 @@ Matt Pocock's skills expect that to "have been provided to you", which
 `setup-matt-pocock-skills` otherwise writes into each repo. This prints the
 same block, pointing at the plugin's own references, so no repo needs setup.
 A repo that has its own `docs/agents/<file>` gets that file instead, summed up
-by the file's own first heading, never by zae's default line. In a repo
-whose Claude settings enable foresight it stays quiet in Claude Code.
+by the file's own first heading, never by zae's default line. In Claude Code
+it stays quiet where the repo's settings, shared and local, enable foresight.
 
 Last comes the tool check: in Claude Code, for each language, whether
 the language-server plugin is enabled and its server is on PATH, and, in a
@@ -212,15 +212,50 @@ def repo_root(cwd: Path | None = None) -> Path | None:
     return Path(run.stdout.strip()) if run.returncode == 0 and run.stdout.strip() else None
 
 
+def merged_plugins(files: list[Path]) -> dict[str, object]:
+    """`enabledPlugins` of the settings files, the later ones winning. A file that
+    is missing or unreadable is skipped."""
+    merged: dict[str, object] = {}
+    for path in files:
+        try:
+            plugins = json.loads(path.read_text()).get("enabledPlugins")
+        except (OSError, ValueError, AttributeError):
+            continue
+        if isinstance(plugins, dict):
+            merged.update(plugins)
+    return merged
+
+
+def main_checkout(repo: Path) -> Path | None:
+    """The main checkout of the linked worktree repo; None when repo is not one."""
+    if not (repo / ".git").is_file():
+        return None
+    try:
+        run = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--git-common-dir"], capture_output=True, text=True, timeout=TIMEOUT_S
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    common = (repo / run.stdout.strip()).resolve()
+    # A submodule's `.git` is a file too, but its git folder is not named `.git`.
+    return common.parent if run.returncode == 0 and common.name == ".git" else None
+
+
+def repo_settings(repo: Path) -> list[Path]:
+    """The repo's own settings files, the later ones winning: the shared one, then the
+    local one. Claude Code keeps a worktree's local settings in the main checkout, and
+    reads a file left in the worktree below that one."""
+    main = main_checkout(repo)
+    local = [root / ".claude" / "settings.local.json" for root in (repo, main) if root is not None]
+    return [repo / ".claude" / "settings.json", *local]
+
+
 def foresight_enabled(repo: Path, host: str | None = None) -> bool:
+    """Whether the repo's own settings enable foresight. The user's settings do not
+    count: they would silence zae in every repo."""
     if (host or detect_host()) != "claude":
         return False
-    try:
-        settings = json.loads((repo / ".claude" / "settings.json").read_text())
-        plugins = settings.get("enabledPlugins") or {}
-        return any(name.startswith("foresight@") and on for name, on in plugins.items())
-    except (OSError, ValueError, AttributeError):
-        return False
+    return any(name.startswith("foresight@") and on for name, on in merged_plugins(repo_settings(repo)).items())
 
 
 def first_heading(path: Path) -> str:
@@ -284,14 +319,7 @@ def mentions_typescript(package_json: Path) -> bool:
 def enabled_plugins(repo: Path) -> set[str]:
     """Plugin names turned on for this repo: user settings, then the repo's, then its local ones."""
     home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    merged: dict[str, object] = {}
-    for path in (home / "settings.json", repo / ".claude" / "settings.json", repo / ".claude" / "settings.local.json"):
-        try:
-            plugins = json.loads(path.read_text()).get("enabledPlugins")
-        except (OSError, ValueError, AttributeError):
-            continue
-        if isinstance(plugins, dict):
-            merged.update(plugins)
+    merged = merged_plugins([home / "settings.json", *repo_settings(repo)])
     return {name.split("@")[0] for name, on in merged.items() if on}
 
 
