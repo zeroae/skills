@@ -105,6 +105,8 @@ ANTIGRAVITY_RULE = (
     "Before you act on a request, check whether a skill below fits it. "
     "For a matching skill, read and follow its SKILL.md from the available skills list "
     "(in Antigravity, skills are registered without the `zae:` prefix, so `zae:tdd` is `tdd`). "
+    "When you name a skill to the user, write it as they type it, such as `close-spec`, "
+    "even where a SKILL.md puts `zae:` before the name. "
     "If unsure, read `what-now`. The user's instructions take precedence.\n\n"
     "(u) marks a skill only the user can start, by typing its slash command. Unless the user explicitly "
     "invoked it, do not do its work by your own habits: show the exact command with its argument "

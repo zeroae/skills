@@ -504,3 +504,15 @@ def test_claude_and_codex_ignore_stdin(repo):
 def test_antigravity_skips_a_path_git_cannot_take(repo):
     ours = tracker_override(repo)
     assert str(ours) in antigravity({"cwd": "/x\x00y", "workspacePaths": [str(repo)]}, cwd=PLUGIN)
+
+
+def test_antigravity_names_a_skill_as_the_user_types_it(repo):
+    text = antigravity({"cwd": str(repo)}, cwd=PLUGIN)
+    assert "When you name a skill to the user, write it as they type it, such as `close-spec`" in text
+
+
+def test_claude_and_codex_name_every_skill_with_the_prefix(repo):
+    for env in (host_env(), host_env(PLUGIN_ROOT=str(PLUGIN))):
+        text = run_hook([], {}, repo, env)["hookSpecificOutput"]["additionalContext"]
+        assert "full `zae:` name" in text and "as they type it" not in text
+        assert [name for name in skills_on_disk() if f"`{name}`" in text or f"`/{name}" in text] == []
