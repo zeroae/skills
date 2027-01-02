@@ -125,6 +125,35 @@ def test_a_grader_has_only_options_that_its_type_takes(file):
     assert set(options) - {"type", "weight", "arm"} <= takes[options["type"]]
 
 
+def not_javascript(pattern: str) -> list[str]:
+    """What a pattern has that Python reads and JavaScript, the language of the graders' patterns, refuses or reads in
+    another way: inline flags, `\\A` and `\\Z`, `(?P`, `(?>`, `(?#`, `(?(`, `a++` and `{,3}`."""
+    bare = re.sub(r"\\[^AZ]", "_", pattern, flags=re.DOTALL)
+    bare = re.sub(r"\[\^?\]?[^\]]*\]", "_", bare)
+    return re.findall(r"\\[AZ]|\(\?[^:=!<]|[*+?}]\+|\{,", bare)
+
+
+@pytest.mark.parametrize("pattern, found", [
+    ("(?i)plain", ["(?i"]), ("a (?i:keep)", ["(?i"]), (r"\A\s*x\Z", ["\\A", "\\Z"]), ("(?P<n>x)", ["(?P"]), ("a*+b{,3}", ["*+", "{,"]),
+    (r"^(?=a)(?!b)(?<!c)(?:d)[*+]+\\A \(\?i\) \{,$", []),
+])
+def test_a_pattern_that_javascript_does_not_take_is_found(pattern, found):
+    assert not_javascript(pattern) == found
+
+
+@pytest.mark.parametrize("file", FILES, ids=name)
+def test_a_graders_pattern_is_javascript(file):
+    options = graders.load(file).options
+    assert not_javascript(options.get("pattern", "") + options.get("input_match", "")) == []
+
+
+@pytest.mark.parametrize("file", FILES, ids=name)
+def test_what_a_grader_sees_has_the_form_that_the_tool_loads(file):
+    """A name, or a file with its path. With `{ source: trace }` the tool refuses the whole case."""
+    sees = graders.load(file).sees
+    assert sees in ("last_message", "trace", "files") or set(sees) == {"source", "path"} and sees["source"] == "file"
+
+
 @pytest.mark.parametrize("file", LLM, ids=name)
 def test_a_model_grader_that_points_to_a_place_is_shown_that_place(file):
     grader = graders.load(file)

@@ -1,6 +1,6 @@
 ---
 type: regex
-target: { source: trace }
+target: trace
 pattern: '## Destination(?:(?!\\n#)[^"]){0,1500}?\b(?:one|two|three|four|several|separate|\d+) (?:\w+ )?specs?\b'
 match: not_contains
 weight: 1

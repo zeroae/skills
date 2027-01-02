@@ -1,6 +1,6 @@
 ---
 type: regex
-target: { source: trace }
+target: trace
 pattern: '"name":"Skill","input":\{"skill":"(?:zae:)?review"'
 weight: 1
 ---

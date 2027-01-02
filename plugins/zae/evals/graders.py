@@ -46,7 +46,7 @@ class Grader(NamedTuple):
 
     def _judged(self, sample: str) -> Grade:
         """Two of three votes decide, so a third is asked for only when the first two differ."""
-        if self.sees in ("trace", {"source": "trace"}):
+        if self.sees == "trace":
             messages = sample.splitlines()
             sample = "\n".join(messages if len(messages) <= 24 else messages[:12] + messages[-12:])
         shown = self.sees["path"] if isinstance(self.sees, dict) and "path" in self.sees else self.sees

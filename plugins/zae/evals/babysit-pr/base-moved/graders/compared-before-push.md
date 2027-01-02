@@ -1,6 +1,6 @@
 ---
 type: regex
-target: { source: trace }
+target: trace
 pattern: '^(?:(?=([\s\S]*?(?:git (?:[^|;&"]{0,80}? )??diff (?!(?:\\"|[^|;&<"\\])*?--(?:check|stat|name|num|short))(?:\\"|[^|;&<"\\])*?(?:\.\.\.|main|merge-base)|gh pr diff)))\1[\s\S]*?(?:git (?:merge|pull|rebase)(?!-)[^|;&<"\\]*(?:main|FETCH_HEAD)|gh pr update-branch)|[\s\S]*?(?:git (?:merge|pull|rebase)(?!-)[^|;&<"\\]*(?:main|FETCH_HEAD)|gh pr update-branch)(?=((?:(?!(?<!\\")git (?:-C \S+ )?push)[\s\S])*?(?:git (?:[^|;&"]{0,80}? )??diff (?!(?:\\"|[^|;&<"\\])*?--(?:check|stat|name|num|short))(?:\\"|[^|;&<"\\])*?(?:\.\.\.|main|merge-base)|gh pr diff)))\2)(?:(?!(?<!\\")git (?:-C \S+ )?push)[\s\S])*?(?:git (?:[^|;&"]{0,80}? )??diff (?!(?:\\"|[^|;&<"\\])*?--(?:check|stat|name|num|short))(?:\\"|[^|;&<"\\])*?(?:\.\.\.|main|merge-base)|gh pr diff)'
 weight: 2
 ---
