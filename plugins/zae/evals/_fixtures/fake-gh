@@ -33,6 +33,7 @@ than that:
   "after": seconds it stays pending after each push;
   "needs": a file the pull request must change for the check to pass;
   "log":   what `gh run view --log-failed` prints while it fails;
+  "started": when it started, by itself the moment it appeared;
   "description": its text, which makes it a commit status instead of a check run.
 Review threads are the case's fakegh/threads.json, a list of {"id", "path",
 "line", "body", "after"}: each appears that many seconds after the first push of
@@ -143,7 +144,7 @@ def checks_of(pr, sha):
         checks.append({
             "name": c["name"], "bucket": bucket, "state": {"pass": "SUCCESS", "fail": "FAILURE"}.get(bucket, "IN_PROGRESS"),
             "link": f"{REPO}/actions/runs/{101 + i}/job/{201 + i}", "description": c.get("description", ""), "workflow": "CI", "log": c.get("log", ""),
-            "startedAt": iso(push and push + c.get("appears", 0)),
+            "startedAt": c.get("started") or iso(push and push + c.get("appears", 0)),
         })
     return checks
 

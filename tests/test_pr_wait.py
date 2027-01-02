@@ -289,7 +289,7 @@ def test_a_required_check_on_a_later_page_of_the_rules_is_waited_for(repo: Repo)
     others = [{"type": "deletion", "parameters": {"number": n}} for n in range(130)]
     repo.github(checks=[{"name": "lint", "bucket": "pass"}], rules=others, required=["test"])
 
-    done = repo.wait("--until", "green")
+    done = repo.wait("--until", "green", "--interval", "60")
 
     assert repo.waited() > STILL_WAITING, done.stdout
     assert done.stdout == ""
@@ -351,7 +351,7 @@ def test_a_base_branch_with_any_legal_name_gets_its_own_rules(repo: Repo, base: 
     repo.pull_request(baseRefName=base)
     repo.github(checks=[{"name": "lint", "bucket": "pass"}], required=["test"])
 
-    done = repo.wait("--until", "green")
+    done = repo.wait("--until", "green", "--interval", "60")
 
     assert repo.waited() > STILL_WAITING, done.stdout
     assert done.stdout == ""
@@ -392,7 +392,7 @@ def test_a_network_drop_while_the_required_checks_are_read_is_not_none_required(
     repo.github(checks=[{"name": "lint", "bucket": "pass"}], **{"required" if call == RULESETS else "protection": ["test"]})
     repo.road({"calls": [call], "stderr": NO_NETWORK, "times": 5})  # as often as gh is tried in one poll
 
-    done = repo.wait("--until", "green")
+    done = repo.wait("--until", "green", "--interval", "60")
 
     assert repo.applied() == 5
     assert repo.waited() > STILL_WAITING, done.stdout
@@ -496,7 +496,7 @@ def test_an_empty_answer_about_the_required_checks_is_not_none_required(repo: Re
     repo.github(checks=[{"name": "lint", "bucket": "pass"}], **{"required" if call == RULESETS else "protection": ["test"]})
     repo.road({"calls": [call], "stdout": "", "stderr": "", "exit": 0, "times": 1})
 
-    done = repo.wait("--until", "green")
+    done = repo.wait("--until", "green", "--interval", "60")
 
     assert repo.applied() == 1
     assert repo.waited() > STILL_WAITING, done.stdout
@@ -526,3 +526,94 @@ def test_a_failed_poll_records_nothing(repo: Repo):
 
     assert first.returncode == 1 and "Please look" not in first.stdout, first.stdout
     assert second.returncode == 0 and "comment from someone: Please look at the total" in second.stdout, second.stderr
+
+
+# Green is said once it can be known.
+
+
+@pytest.mark.parametrize("until", ["green", "ready"])
+def test_ci_that_registers_after_a_quick_label_check_is_waited_for(repo: Repo, until: str):
+    repo.github(
+        checks=[{"name": "label", "bucket": "pass", "appears": 5}, {"name": "test", "bucket": "fail", "appears": 75, "after": 200}],
+        review=GREPTILE,
+    )
+    repo.run("bash", "-c", PUSH)  # the checks' seconds count from a push
+
+    done = repo.wait("--until", until)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "check failed: test" in done.stdout
+
+
+def test_green_comes_90_seconds_after_the_first_check_started(repo: Repo):
+    repo.github(checks=[{"name": "label", "bucket": "pass", "appears": 30}])
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
+
+    done = repo.wait("--until", "green")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 120 <= repo.waited() <= 140
+
+
+@pytest.mark.parametrize("files", [
+    {"checks": [{"name": "test", "bucket": "pass"}]},  # a check from long ago
+    {"checks": [{"name": "test", "bucket": "pass", "appears": 5}], "required": ["test"]},
+])
+def test_older_checks_and_required_checks_do_not_wait_for_the_90_seconds(repo: Repo, files: dict):
+    repo.github(**files)
+    if "required" in files:
+        repo.run("bash", "-c", PUSH)
+
+    done = repo.wait("--until", "green")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert repo.waited() <= 40
+
+
+def test_a_clock_far_behind_github_still_ends_green(repo: Repo):
+    """The check then seems to start in the future: the time since it was first seen counts."""
+    repo.github(checks=[{"name": "test", "bucket": "pass", "started": "2099-01-01T00:00:00Z"}])
+
+    done = repo.wait("--until", "green")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert 90 <= repo.waited() <= 110
+
+
+def test_a_new_head_is_not_ready_on_its_first_poll(repo: Repo):
+    """The old head's checks looked the same, which says nothing about the new one's."""
+    repo.github(checks=[{"name": "test", "bucket": "pass"}], required=["test"])
+    (repo.work / ".git/review.json").write_text(json.dumps(GREPTILE))
+    repo.at(40, f"cp .git/review.json .git/fakegh/review.json && {PUSH}")
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"ready on {repo.head()}" in done.stdout
+    assert repo.waited() == 60
+
+
+@pytest.mark.parametrize("until", ["green", "ready"])
+@pytest.mark.parametrize("unknown", ["mergeStateStatus", "mergeable"])
+def test_green_waits_until_github_knows_whether_the_branch_can_merge(repo: Repo, unknown: str, until: str):
+    repo.github(review=GREPTILE)
+    repo.pull_request(**{unknown: "UNKNOWN"})
+    repo.at(60, f"sed -i 's/\"{unknown}\": \"UNKNOWN\"/\"{unknown}\": \"KNOWN\"/; "
+                "s/\"mergeStateStatus\": \"[A-Z]*\"/\"mergeStateStatus\": \"DIRTY\"/' .git/fakegh/pr-state.json")
+
+    done = repo.wait("--until", until)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "merge state is DIRTY" in done.stdout
+    assert "green on" not in done.stdout and "ready on" not in done.stdout
+
+
+def test_a_quick_label_check_alone_is_not_all_checks_finished(repo: Repo):
+    repo.github(checks=[{"name": "label", "bucket": "pass"}, {"name": "test", "bucket": "pass", "appears": 75, "after": 200}])
+    repo.run("bash", "-c", PUSH)  # the checks' seconds count from a push
+
+    done = repo.wait("--until", "any-change")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"checks finished on {repo.head()}: 2 pass" in done.stdout
+    assert repo.waited() >= 200
