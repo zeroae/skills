@@ -271,7 +271,7 @@ def test_a_first_run_that_an_outage_ends_does_not_make_old_comments_new(repo: Re
     assert first.returncode == 1 and "GitHub unreachable" in first.stdout, first.stdout
     assert repo.applied() == 50
 
-    done = repo.wait("--until", "any-change")
+    done = repo.wait("--until", "any-change", "--interval", "300")
 
     assert "baseline recorded" in done.stderr
     assert "An old remark" not in done.stdout

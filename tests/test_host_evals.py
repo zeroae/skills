@@ -158,8 +158,10 @@ class Host:
         env |= self.env | {"HOME": str(self.home), "CALLS": str(self.calls_file),
                            "SESSION": json.dumps({"reply": reply, "steps": steps}),
                            "PATH": self.env.get("PATH") or f"{self.bin}:{env['PATH']}"}
+        # A temporary folder of its own: runs that share pytest's default one, and end at the same time, can crash
+        # there over its `pytest-current` link, after the test has passed.
         return subprocess.run(
-            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(ZAE / "evals" / self.script), "-k", case],
+            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--basetemp={self.temp}", str(ZAE / "evals" / self.script), "-k", case],
             cwd=REPO, env=env, capture_output=True, text=True, timeout=60,
         )
 
