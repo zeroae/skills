@@ -1656,6 +1656,24 @@ def test_a_review_that_comes_with_another_skipped_run_is_reported(repo: Repo):
     assert "The total is off by a cent" in done.stdout
 
 
+@pytest.mark.parametrize("check, more", [(macroscope, {"bucket": "skipping", "title": "Spending limit reached"}), (greptile, {"bucket": "fail", **LOW_SCORE})])
+@pytest.mark.parametrize("sooner", [0, 30])
+def test_a_summary_that_comes_with_another_stop_or_just_before_it_is_reported(repo: Repo, check, more: dict, sooner: int):
+    bot = "macroscopeapp" if check is macroscope else "greptile-apps"
+    repo.github(checks=[ran(), check(started="2026-01-01T02:00:00Z", **more)])
+    repo.pull_request(comments=[said(bot, "Verdict: none yet", 70)])
+    assert repo.wait("--until", "ready").returncode == 1
+    then = int(repo.waited()) + 100
+    repo.github_at(then - 40, checks=[ran(), check("pending", started="2026-01-01T09:00:00Z")])
+    repo.github_at(then, checks=[ran(), check(started="2026-01-01T09:00:00Z", **more)])
+    repo.pull_request_at(then - sooner, comments=[said(bot, f"Verdict: The total is off at `{repo.head()}`", 70)])
+
+    done = repo.wait("--until", "any-change")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert done.stdout.count("The total is off") == 1
+
+
 @pytest.mark.parametrize("before", [False, True])
 def test_a_review_after_the_bot_finished_is_reported_and_one_before_it_is_not(repo: Repo, before: bool):
     old = [reviewed(repo, "macroscopeapp", "I have read it")] if before else []
@@ -1671,6 +1689,24 @@ def test_a_review_after_the_bot_finished_is_reported_and_one_before_it_is_not(re
     assert done.returncode == 0, done.stdout + done.stderr
     line, = done.stdout.splitlines()
     assert repo.waited() >= then and "macroscope" in line and "The total is off by a cent" in line
+
+
+@pytest.mark.parametrize("check", [macroscope("skipping", title="Spending limit reached"), macroscope()])
+@pytest.mark.parametrize("trace", ["review", "summary"])
+def test_what_a_bot_wrote_while_the_pull_request_was_closed_is_reported(repo: Repo, check: dict, trace: str):
+    def wrote(text: str, number: int) -> list[dict]:
+        return [reviewed(repo, "macroscopeapp", text, number=number) if trace == "review" else said("macroscopeapp", f"Verdict: {text}", number)]
+    of = "reviews" if trace == "review" else "comments"
+    repo.github(checks=[ran(), check])
+    repo.pull_request(state="CLOSED", **{of: wrote("An old remark", 70)})
+    assert repo.wait("--until", "any-change").returncode == 1
+    repo.pull_request(state="OPEN", **{of: wrote("An old remark", 70) + wrote("The total is off", 71)})
+
+    done = repo.wait("--until", "any-change", *SLOWLY)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    line, = done.stdout.splitlines()
+    assert "The total is off" in line
 
 
 def test_green_says_that_a_bot_review_was_skipped_and_goes_on(repo: Repo):

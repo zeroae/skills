@@ -797,14 +797,19 @@ class Watcher:
             self.printed.add(line)
             print(f"#{self.pr} {line}", flush=True)
 
-    def emit(self, key: str, line: str) -> None:
+    def tell(self, key: str, line: str) -> None:
         """Print an event once per PR, across restarts."""
-        if key in self.reported:
-            return
-        self.reported.add(key)
-        if not self.baseline:
+        if key not in self.reported:
+            self.reported.add(key)
             self.events += 1
             self.say(line)
+
+    def emit(self, key: str, line: str) -> None:
+        """Print an event once, unless this is the first look, which only records it."""
+        if self.baseline:
+            self.reported.add(key)
+        else:
+            self.tell(key, line)
 
     def notice(self, key: str, line: str) -> None:
         """Say once per PR why the wait goes on. It is no event: it ends no wait, and a
@@ -844,6 +849,9 @@ class Watcher:
         """Report what people and bots said, and return the links of the unresolved
         threads. Edits are never events."""
         mine = {now.author, now.viewer}
+        if self.baseline:  # what the review bots wrote before; `hear_bots` tells what comes after
+            self.reported.update(f"c:{review['id']}" for review in now.reviews if review_bot(review))
+            self.state["summaries"].update((c["id"], digest(c["body"])) for c in now.comments if review_bot(c))
         for comment in now.comments:
             login, is_bot = who(comment)
             if login in mine or review_bot(comment) or (is_bot and any(b in login for b in STATUS_BOTS)):
@@ -872,8 +880,8 @@ class Watcher:
 
     def hear_bots(self, now: Snapshot, verdicts: dict[str, Verdict]) -> dict[str, str]:
         """Report what the review bots did with the head, and return the lines of the gating
-        ones that end `ready`. A review counts as reported when it was printed, or when the
-        line that says that its bot finished stood for it."""
+        ones that end `ready`. A review or summary counts as reported when it was printed, or
+        when the line that says that its bot finished stood for it."""
         short = now.head[:7]
         stops: dict[str, str] = {}
         seen_stops: set[str] = set()
@@ -884,7 +892,7 @@ class Watcher:
             tag = " (advisory, not waited on)" if advisory and REVIEW_CHECKS[bot] not in now.required else ""
             # A re-run of the check, which starts later, is another finish.
             key = f"bot:{bot}:{now.head}:{verdict.kind}:{check['started'] if check else ''}"
-            told = key in self.reported
+            finished = verdict.kind == "reviewed" and key not in self.reported
             if verdict.stopped and check:
                 seen_stops.add(key)
                 text = snippet(check["text"].replace("\n", " — ", 1), 200)
@@ -896,7 +904,7 @@ class Watcher:
                     self.emit(key, line)
                 if settled and not advisory:
                     stops[bot] = line
-            elif verdict.kind == "reviewed" and not told:
+            elif finished:
                 failed = [c["name"] for c in now.checks if c["bot"] == bot and c["bucket"] in FAILED]
                 detail = "; ".join(filter(None, [
                     next((v for v in map(verdict_line, (c["body"] for c in summaries)) if v), ""),
@@ -904,19 +912,22 @@ class Watcher:
                     f"failed: {', '.join(failed)}" if failed else "",
                 ]))
                 self.emit(key, f"{bot} finished on {short}{': ' + detail if detail else ''}{tag}")
-                self.reported.update(reviews)
-            if advisory:
+            if advisory or key not in self.reported:
                 continue
-            if key in self.reported:
-                for name, review in reviews.items():
-                    self.emit(name, f"{bot} reviewed {short}: {snippet(review['body'])} {review['url']}")
+            # Also on the first look at the checks of a PR that was reopened, which prints no line
+            # about them: what was there before is known from `hear`.
+            stood = finished and not self.baseline
+            if stood:
+                self.reported.update(reviews)
+            for name, review in reviews.items():
+                self.tell(name, f"{bot} reviewed {short}: {snippet(review['body'])} {review['url']}")
             # A review that is asked for after a stop can come as a summary, without a new check.
             for c in summaries:
                 new, old = digest(c["body"]), self.state["summaries"].get(c["id"])
                 self.state["summaries"][c["id"]] = new
-                if told and old != new and (old or verdict.stopped):
+                if old != new and not stood and (old or verdict.stopped or self.baseline):
                     text = verdict_line(c["body"]) or snippet(c["body"])
-                    self.emit(f"summary:{c['id']}:{new}", f"{bot} summary changed on {short}: {text} {c['url']}")
+                    self.tell(f"summary:{c['id']}:{new}", f"{bot} summary changed on {short}: {text} {c['url']}")
         self.prev_stops = seen_stops
         return stops
 
