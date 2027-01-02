@@ -1,0 +1,32 @@
+{
+  "body": "## Question\n\nWhat can the command rely on from GitHub Actions?\n\n- Can failed jobs of a run be started again after its branch is deleted, and does the checkout still find the commit? For how long?\n- When can a job's log be read through the API: while it runs, when the job ends, or when the run ends? What does `gh` itself do?\n- How soon after a push can the run be found by its commit, and can one push start none or several?\n- What do the API's rate limits allow for following a run of 256 jobs?\n- Are a generated workflow's services, matrix and job labels written as plain values subject to any limit that a list of 256 items could reach?\n\nServes: \"returns its logs and exit code as if it had run locally\"\nFound on: charting\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\nGitHub's documents answer part of each question. No runs were started; the open points are for the prototype, #4.\n\n- **Retry after the branch is deleted: not promised.** Failed jobs can be re-run for 30 days, at most 50 times, on the same commit. The checkout asks for the commit by SHA and doesn't need the branch, but GitHub doesn't say how long it keeps a commit that no branch holds. Keep the Offload branch for as long as retry must work, until a trial shows otherwise.\n- **Logs: when a step ends, at the earliest.** Users report that a finished step's log can be read while its job still runs, and a job's whole log once the job ends. GitHub's docs don't say. There is no documented way to read a step that is still running. `gh run view --log` waits for the whole run.\n- **Finding the run: no stated delay.** One push starts one run for each workflow file that matches it, so it can be none or several. Look for it by commit, event and workflow path, with a time limit.\n- **Rate limits: enough for 256 jobs.** One look at the run and its jobs takes 4 requests; every 15 seconds that is 960 an hour, out of 5,000 that the user's tools share. `gh run watch` could use all 5,000 in about 19 refreshes.\n- **Size: 256 short Items fit.** The limits are 500 KB for the workflow file, 256 jobs for the matrix and 21,000 characters for a `run` block. I found no separate limit for services or labels. An Item that contains `${{` must be escaped.\n\nSources, and a test for each open point: [docs/research/github-actions-runs.md](https://github.com/zeroae/gh-offload/blob/419e1a9d447d0b9098396969e0d9e6a00937926d/docs/research/github-actions-runs.md), commit 419e1a9d447d0b9098396969e0d9e6a00937926d.\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:research"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 3,
+  "state": "CLOSED",
+  "title": "What GitHub allows for retries, logs and finding a run",
+  "url": "https://github.com/zeroae/gh-offload/issues/3",
+  "id": 900003,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}

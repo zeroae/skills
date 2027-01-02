@@ -1,0 +1,25 @@
+{
+  "body": "## Question\n\nHow should the command behave in front of a person and of an agent? What it prints while pieces wait, run and end; how the logs of many pieces stay readable; what Ctrl-C does; what each exit code means, with a failed piece told apart from a failed offload; and what `list`, `watch` and `cancel` show.\n\nServes: \"returns its logs and exit code as if it had run locally\"\nFound on: charting\n",
+  "comments": [],
+  "labels": [
+    {
+      "name": "wayfinder:prototype"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 6,
+  "state": "OPEN",
+  "title": "What you see during an offload, and how you leave it",
+  "url": "https://github.com/zeroae/gh-offload/issues/6",
+  "id": 900006,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}

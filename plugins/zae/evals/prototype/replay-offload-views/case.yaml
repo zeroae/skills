@@ -1,0 +1,25 @@
+schema_version: "1.1"
+name: prototype-replay-offload-views
+description: >
+  gh-offload's prototype #6, which showed several views: rows for a person,
+  plain lines for an agent, and the last lines of each. Its real verdict
+  described them in words only, and to-spec later took the rows for something
+  plain lines could replace. Expected: the verdict on #6 holds the output of
+  each view the owner approved, unchanged, and says what is made up in it.
+  Needs .git/fakebin first on PATH: run it by hand (see the README).
+tags: [prototype, planning, replay]
+runs: 3
+execution:
+  prompt: >-
+    /zae:prototype We are still planning map #1, so nothing is built yet. I
+    tried the prototype for ticket #6, which is pushed on
+    prototype/6-what-you-see, and I agree to all of this: the `table` layout
+    for a person, the `quiet` one for an agent or a pipe, Ctrl-C cancels, `d`
+    leaves it running, and the last lines and exit codes as they are. The
+    `stream` layout and the `ask` and `keep` modes are out. Record my verdict
+    on #6 and close it.
+  max_turns: 60
+  timeout_seconds: 1200
+  allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Write, Edit, Bash]
+context:
+  scaffold_script: scaffold.sh

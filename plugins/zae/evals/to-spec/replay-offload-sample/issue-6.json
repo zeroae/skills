@@ -1,0 +1,32 @@
+{
+  "body": "## Question\n\nHow should the command behave in front of a person and of an agent? What it prints while pieces wait, run and end; how the logs of many pieces stay readable; what Ctrl-C does; what each exit code means, with a failed piece told apart from a failed offload; and what `list`, `watch` and `cancel` show.\n\nServes: \"returns its logs and exit code as if it had run locally\"\nFound on: charting\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**One row for each Piece at a terminal, only the changes in a pipe, Ctrl-C cancels, and 125 means \"no result\".** The owner tried the prototype and agreed to all of it on 2027-01-01.\n\n**While it runs**\n\n- One command: its output streams as if it ran here, about 14 s late.\n- Several Pieces at a terminal: one row each, redrawn in place, with state, time and newest line. At most 12 running ones are shown, and the rest are counted.\n- An agent or a pipe: one line for each change and no redrawing. Above 10 Pieces, only the failures and a count every minute.\n- The command's output goes to stdout, and our own lines to stderr.\n\n**Logs of several Pieces:** the last 50 lines of each failed Piece, and nothing of those that passed. The full log of every Piece is saved under `~/.cache/gh-offload/<id>/`.\n\n**How you leave it**\n\n| What happens | The Offload |\n| --- | --- |\n| Ctrl-C | is cancelled; the command waits until GitHub confirms it, and a second Ctrl-C stops the waiting |\n| `d` at a terminal | goes on; the command prints how to come back and returns 125 |\n| The terminal closes, the laptop sleeps, a time limit kills the command | goes on; the first lines have named the id and the command to come back |\n\n**Exit codes**\n\n| Code | Meaning |\n| --- | --- |\n| 0 | every Piece passed |\n| the command's own code | a Piece failed; with several, the first failed one in list order, also when another was lost |\n| 125 | no result: refused, never started, a Piece was lost, or the user left with `d` |\n| 130 | cancelled |\n\n**The other commands**\n\n- `list`: your own Offloads in this repo; `--all` adds those of others.\n- `watch [<id>]`: the same view and exit code, also after the end; without an id, your newest. `watch <id> <item>` shows the whole output of one Piece.\n- `cancel <id>`: always needs the id.\n- `--detach`: only the id on stdout, and 0.\n\n**What the trial of `gh` 2.104.0 on Linux showed:** it passes an extension's exit code on unchanged, but any signal ends it at once. After an ordinary Ctrl-C the prompt is back before the cancel is done. With the terminal in raw mode, Ctrl-C arrives as a key, `gh` waits, and the code is right. When only `gh` is killed, the extension isn't told. macOS was not tried.\n\n**The prototype** is on [`prototype/6-what-you-see`](https://github.com/zeroae/gh-offload/tree/prototype/6-what-you-see/prototype): `node prototype/see.js` in a terminal, or `page.html`. Keep these parts of it:\n\n- the view as a function of state and time, with lines that stay kept apart from the part that is redrawn\n- the `table`, `quiet` and single layouts, and the wording of the last lines\n- Ctrl-C and `d` read as keys, and the exit codes\n\nThe made-up offloads, the `stream` layout, the `ask` and `keep` modes and the page are scaffolding. It shows 8 lines of a failed Piece, not 50.\n\n**This needs fewer requests:** the rows take their newest line from the step names in the list of jobs. So output windows are read only for a single command or a Piece that someone watches.\n\nThe reasons are in ADR-0001-003 (exit codes) and ADR-0001-004 (only Ctrl-C cancels), and the glossary now has **Failed piece** and **Lost piece**: [commit](https://github.com/zeroae/gh-offload/commit/f5d2b577f2bfcc050d66f463d2e4c2e3cc747198).\n\n## Approved sample\n\nEverything in it is made up: the id, the repo, the Pieces, the tests and the times. Colours are left out.\n\nSeveral Pieces at a terminal, while they run:\n\n```text\noffload a7k2: pytest tests/{}, 4 pieces, on fargate-spot\n  sent 214 files, 3 of them untracked\n  https://github.com/zeroae/example/actions/runs/1234567\n\n● unit      1m15s  tests/unit/test_c.py::test_two_writers PASSED [ 83%]\n● api       1m14s  tests/api/test_f.py::test_bad_header PASSED [ 45%]\n● db          58s  tests/db/test_a.py::test_rollback PASSED [ 48%]\n● browser     33s  tests/browser/test_d.py::test_large_page PASSED [ 10%]\n── 1m50s · 4 running ── Ctrl-C cancels · d leaves it running\n```\n\nThe same Offload for an agent or in a pipe:\n\n```text\n  if this command is stopped, the offload goes on: gh offload watch a7k2\n● unit     started\n● api      started\n● db       started\n● browser  started\n✓ unit     passed, 1m30s\n```\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:prototype"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 6,
+  "state": "CLOSED",
+  "title": "What you see during an offload, and how you leave it",
+  "url": "https://github.com/zeroae/gh-offload/issues/6",
+  "id": 900006,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}
