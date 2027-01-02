@@ -44,6 +44,17 @@
       "content_sha256": "bbc4638c04343b2ad8bc67b79801b83ddbf53eba29e5a5dedba8facb29afb79b",
       "needs_review": []
     },
+    "skills/retro": {
+      "upstream": "https://github.com/mattpocock/skills.git",
+      "path": "skills/engineering/retro",
+      "ref": "0e33f2a861af32d7811f77f3ba76fdbd6726e003",
+      "object": "b7bdff12ff1cf78179978ea0d316cff643b0cbc7",
+      "license": "MIT",
+      "license_file": "licenses/mattpocock__skills.txt",
+      "vendored_on": "2027-01-02",
+      "content_sha256": "75c5f81865d013045e96abc2e43ed1a75716d2a08ba14a553470aa039962ab04",
+      "needs_review": []
+    },
     "skills/unslop": {
       "upstream": "https://github.com/michael-denyer/pstack-claude.git",
       "path": "plugins/pstack/skills/unslop",

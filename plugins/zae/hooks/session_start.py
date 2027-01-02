@@ -93,6 +93,7 @@ STAGES = (
         ("pr", "a pull request's title and body"),
         ("babysit-pr", "watch a pull request through CI and review bots"),
         ("leaving-pr-comments", "format a comment posted on GitHub"),
+        ("retro", "what to change in the agent's environment after a session"),
         ("close-spec", "check a built spec's stories in the real app, and close it on sign-off"),
     )),
     ("Helpers", (
