@@ -120,17 +120,32 @@ stays the same when the session changes folder later, and follows it into a
 worktree it moves to. Foresight enabled in your own user settings leaves zae's
 hook on, also in your home folder. Codex and Antigravity ignore Claude settings.
 
-In Claude Code, for each language the hook finds at the repo root
-or one folder down (Rust, Python, TypeScript, Go), it checks that the
-language-server plugin of `claude-plugins-official` is enabled and that its
-server is on `PATH`. In a repo with tags, all hosts check that `git-cliff` or `uvx`
-is there for the release notes. When something is missing, the session tells
-you once, with the command that fixes it, and installs nothing. When nothing
-is missing, the hook prints nothing about tools.
+When a session is newly started, the hook also names missing tools. After `/clear`
+or a compaction it does not name them again. In Claude Code it looks for Rust,
+Python, TypeScript and Go in the folder the session started in, at the repo root
+and one folder below the root. For each one it finds, it checks two things:
+
+- **The language-server plugin** of `claude-plugins-official`, or one of the same
+  name from another marketplace, is enabled in your settings files and installed.
+  A plugin from a marketplace that you added from a local folder counts as
+  installed. With a plugin set to `false`, the hook says nothing about that
+  language.
+- **The language server** is on `PATH`. rustup puts a stand-in for `rust-analyzer`
+  there even without the component, so the hook asks rustup whether the component
+  is installed for the start folder's toolchain. This downloads nothing. When
+  rustup's answer leaves it open, the hook says nothing. When `gopls` is in the
+  folder that `go install` uses and that folder is not on `PATH`, the message says
+  to add it.
+
+In a repo with tags, all hosts check that `git-cliff` or `uvx` is there for the
+release notes. When something is missing, the session tells you once and installs
+nothing. It gives the command that fixes it when the command's program is on your
+machine, and the tool's install page otherwise. When nothing is missing, the hook
+prints nothing about tools.
 
 The hook gives its checks 8 seconds, because the host stops it after 10. When
-git is too slow for a check, the skill list still comes, with a line that names
-what was not checked.
+git or rustup is too slow for a check, the skill list still comes, with a line
+that names what was not checked.
 
 ## Scripts
 
