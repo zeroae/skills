@@ -111,7 +111,7 @@ class Repo:
         return subprocess.run(command, cwd=self.work, env=self.env, check=check, capture_output=True, text=True, timeout=60)
 
     def github(self, **files: list | dict) -> None:
-        """What the stand-in GitHub holds: checks, required, protection, review."""
+        """What the stand-in GitHub holds: checks, required, protection, review, threads."""
         for name, content in files.items():
             (self.work / f".git/fakegh/{name}.json").write_text(json.dumps(content))
 
@@ -165,7 +165,7 @@ class Repo:
 
 def said(login: str, body: str, number: int = 1, **more: object) -> dict:
     """A comment, or with a "state" and a "commit" a review, as GitHub holds it."""
-    kind = "Bot" if login == "greptile-apps" else "User"
+    kind = "Bot" if login in ("greptile-apps", "macroscopeapp") else "User"
     return {"id": f"IC_{number}", "databaseId": number, "url": f"https://github.com/eval-owner/ledger/pull/1#said-{number}", "body": body,
             "author": {"login": login, "__typename": kind}, "createdAt": "2026-01-01T00:00:00Z", **more}
 
@@ -1004,6 +1004,7 @@ def test_a_comment_that_came_with_the_end_is_reported(repo: Repo, state: str, co
 
 @pytest.mark.parametrize("state", [
     '{"reported": ["c:IC_1"], "summaries": {}, "base_oid": null, "merge_state": null}',  # of the version before
+    '{"version": 2, "saved": 9999999999, "reported": [], "summaries": {}, "base_oid": null, "merge_state": null}',
     '{"version": 999, "reported": []}', '{"version": 2}', "[]", "null", "7", '{"reported": 7}', "not JSON", "",
 ])
 def test_a_state_of_another_version_or_shape_starts_afresh(repo: Repo, state: str):
@@ -1108,10 +1109,365 @@ def test_an_error_does_not_lose_that_the_base_moved(repo: Repo, call: str, answe
     assert "touches files in this PR" in done.stdout and TOUCHED in done.stdout
 
 
+# A bot's review counts only when it took place. The names, results and texts of the checks are
+# those of real pull requests: pingdotgg/t3code for Macroscope, raycast/extensions and
+# superradcompany/microsandbox for Greptile.
+
+CI, CORRECTNESS = {"name": "test", "bucket": "pass"}, "Macroscope - Correctness Check"
+LINK = "https://github.com/eval-owner/ledger/runs/7"
+NEUTRAL = {"bucket": "skipping", "conclusion": "NEUTRAL"}
+
+
+def macroscope(bucket: str = "pass", **more: object) -> dict:
+    return {"name": CORRECTNESS, "bucket": bucket, "link": LINK, **more}
+
+
+def greptile(bucket: str = "pass", **more: object) -> dict:
+    return {"name": "Greptile Review", "bucket": bucket, "link": LINK, **more}
+
+
+def reviewed(repo: Repo, login: str, body: str = "I have read it", commit: str = "HEAD", number: int = 50, state: str = "COMMENTED") -> dict:
+    """A review of a commit of the workspace."""
+    oid = repo.run("git", "rev-parse", commit).stdout.strip()
+    return said(login, body, number, state=state, commit={"oid": oid})
+
+
+THREAD = {"id": "PRRT_open", "path": "report.py", "line": 1, "body": "A question"}
+LOW_SCORE = {"title": "Base review: Confidence 4/5 — below your required 5/5",
+             "summary": "Greptile reviewed this pull request successfully — this check reflects your team's confidence threshold, not a review failure."}
+
+
+@pytest.mark.parametrize("check, says", [
+    (greptile("fail", **LOW_SCORE), ["greptile's review check failed", "Confidence 4/5 — below your required 5/5"]),
+    (macroscope("cancel"), ["macroscope's review check was cancelled"]),
+    (macroscope("skipping", title="Spending limit reached", summary="Review skipped: your billing-period spending limit has been reached."),
+     ["macroscope's review check was skipped", "Spending limit reached — Review skipped"]),
+    (greptile(**NEUTRAL | {"title": "Base review", "summary": "Review was cancelled"}),
+     ["greptile's review check ended neutral", "Review was cancelled"]),
+])
+def test_a_bot_review_that_did_not_end_well_ends_ready_with_the_bot_the_result_and_the_link(repo: Repo, check: dict, says: list[str]):
+    repo.github(checks=[CI, check])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    line, = done.stdout.splitlines()
+    assert all(text in line for text in [*says, repo.head(), LINK]), line
+    assert "not reviewed" not in line
+
+
+def test_a_pending_bot_review_is_waited_for(repo: Repo):
+    repo.github(checks=[CI, macroscope("pending")])
+    repo.github_at(200, checks=[CI, macroscope()])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert repo.waited() >= 200 and "macroscope done" in done.stdout
+
+
+def test_a_review_skipped_because_the_diff_did_not_change_counts_and_the_line_says_so(repo: Repo):
+    repo.github(checks=[CI, macroscope("skipping", title="Diff unchanged", summary="Diff unchanged since last completed correctness review.")])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"ready on {repo.head()}" in done.stdout
+    assert "macroscope done (skipped: the diff did not change)" in done.stdout
+
+
+@pytest.mark.parametrize("body, starts_a_thread", [("I have read it", False), ("", True), ("<!-- code_review -->", True)])
+def test_a_neutral_check_counts_with_a_real_review_of_the_commit(repo: Repo, body: str, starts_a_thread: bool):
+    repo.github(checks=[CI, macroscope(**NEUTRAL | {"title": "1 issue identified (12 code objects reviewed)."})],
+                review={"author": "macroscopeapp", "state": "COMMENTED", "body": body}, threads=[THREAD] if starts_a_thread else [])
+    repo.pull_request(resolved=[THREAD["id"]])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "macroscope done" in done.stdout
+
+
+def test_a_neutral_check_does_not_count_with_a_review_of_an_older_commit(repo: Repo):
+    repo.pull_request(reviews=[reviewed(repo, "macroscopeapp", commit="HEAD~1")])
+    repo.github(checks=[CI, macroscope(**NEUTRAL)])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "macroscope's review check ended neutral" in done.stdout
+
+
+def test_a_review_that_arrives_just_after_its_neutral_check_counts(repo: Repo):
+    repo.github(checks=[CI, macroscope("pending")])
+    repo.github_at(40, checks=[CI, macroscope(**NEUTRAL)])
+    repo.pull_request_at(50, reviews=[reviewed(repo, "macroscopeapp")])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+# What `said` by a bot is its review when it has no check: see `test_a_bot_review_before_a_hundred_others_makes_it_ready`
+# and `test_a_bot_summary_before_a_hundred_comments_makes_it_ready`.
+REPLIED = {**THREAD, "replies": [{"author": "greptile-apps", "body": "Thanks, fixed"}]}
+APPROVABILITY = "<!-- Macroscope (Approvability) review body marker -->\n<!-- macroscope-meta: {\"kind\":\"approvability\"} -->"
+
+
+@pytest.mark.parametrize("check", [[], [greptile(**NEUTRAL)]])
+def test_a_reply_in_a_thread_is_not_a_review(repo: Repo, check: list[dict]):
+    """It reaches GitHub as a review of the newest commit, without a text."""
+    repo.github(checks=[CI, *check], threads=[REPLIED], review={"author": "someone", "human": True, "state": "COMMENTED", "body": "Look at the total"})
+    repo.pull_request(resolved=[REPLIED["id"]])
+
+    done = repo.wait("--until", "ready", *SLOWLY)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "ready on" not in done.stdout
+
+
+def test_an_approval_without_a_text_is_not_a_review(repo: Repo):
+    repo.pull_request(reviews=[reviewed(repo, "macroscopeapp", APPROVABILITY, state="APPROVED")])
+
+    done = repo.wait("--until", "ready", *SLOWLY)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "ready on" not in done.stdout
+
+
+OTHERS = [
+    {"name": "Macroscope - Test Signal", "bucket": "skipping", "title": "Prerequisite check(s) not found"},
+    {"name": "Macroscope - Approvability Check", **NEUTRAL, "title": "Needs Human Approval"},
+    {"name": "Macroscope - Effect Service Conventions", "bucket": "fail"},
+    {"name": "Greptile Security", **NEUTRAL, "title": "Security paused"},
+]
+
+
+def test_only_the_review_check_of_a_bot_counts(repo: Repo):
+    repo.github(checks=[CI, macroscope(), greptile(), *OTHERS])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "greptile done, macroscope done" in done.stdout
+
+
+@pytest.mark.parametrize("other", OTHERS)
+def test_another_check_of_a_bot_is_not_its_review(repo: Repo, other: dict):
+    """It says that the bot is expected, which the review that is done does not make up for."""
+    repo.github(checks=[CI, greptile() if other["name"].startswith("Macroscope") else macroscope(), other])
+
+    done = repo.wait("--until", "ready", *SLOWLY)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "ready on" not in done.stdout
+
+
+# Every bot that is expected has to review: one with a check on the commit, or with a review of an earlier one.
+
+
+def test_the_second_of_two_bots_is_waited_for(repo: Repo):
+    repo.github(checks=[CI, greptile(), macroscope("pending")])
+    repo.github_at(200, checks=[CI, greptile(), macroscope()])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert repo.waited() >= 200 and "greptile done, macroscope done" in done.stdout
+
+
+def test_a_bot_whose_check_passed_on_an_earlier_commit_is_waited_for(repo: Repo):
+    """A review without findings leaves only the check."""
+    repo.github(checks=[CI, greptile(), macroscope(appears=300)])
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert repo.waited() >= 300 and "greptile done, macroscope done" in done.stdout
+
+
+@pytest.mark.parametrize("trace", ["review", "summary"])
+def test_a_bot_that_wrote_about_an_earlier_commit_is_waited_for(repo: Repo, trace: str):
+    first = repo.run("git", "rev-parse", "HEAD~1").stdout.strip()
+    summary = f'Last reviewed commit: ["fix: Round"](https://github.com/eval-owner/ledger/commit/{first}) · Reviewed by Greptile'
+    repo.pull_request(**{"reviews": [reviewed(repo, "greptile-apps", commit=first)]} if trace == "review" else {"comments": [said("greptile-apps", summary)]})
+    repo.github(checks=[CI, macroscope()])
+    repo.github_at(300, checks=[CI, macroscope(), greptile()])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert repo.waited() >= 300 and "greptile done, macroscope done" in done.stdout
+
+
+def test_a_bot_that_only_replied_is_not_expected(repo: Repo):
+    repo.github(checks=[CI, macroscope()], threads=[REPLIED], review={"author": "someone", "human": True, "state": "COMMENTED", "body": "Look at the total"})
+    repo.pull_request(resolved=[REPLIED["id"]], comments=[said("greptile-apps", "Agreed, that verdict was too optimistic.")])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_an_expected_bot_that_stays_away_ends_ready_after_15_minutes_with_its_name(repo: Repo):
+    repo.pull_request(reviews=[reviewed(repo, "greptile-apps", commit="HEAD~1")])
+    repo.github(checks=[CI, macroscope()])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"greptile has not reviewed {repo.head()}, 15 minutes after" in done.stdout
+    assert 15 * MINUTE <= repo.waited() <= 16 * MINUTE
+
+
+def test_without_any_review_bot_ready_ends_after_15_minutes(repo: Repo):
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"no review bot answered on {repo.head()}" in done.stdout
+    assert 15 * MINUTE <= repo.waited() <= 16 * MINUTE
+
+
+def test_the_15_minutes_for_a_bot_start_when_nothing_else_is_running(repo: Repo):
+    repo.github(checks=[{**CI, "after": 20 * MINUTE}])
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
+
+    done = repo.wait("--until", "ready", "--interval", "60")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "no review bot answered" in done.stdout
+    assert 35 * MINUTE <= repo.waited() <= 37 * MINUTE
+
+
+def test_coderabbit_is_reported_and_never_waited_for(repo: Repo):
+    repo.github(checks=[CI, macroscope(), {"name": "CodeRabbit", "bucket": "skipping", "title": "Review paused"}])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "coderabbit Review paused (advisory)" in done.stdout
+
+
+# A CI check with a bot's name in its own is CI.
+
+
+@pytest.mark.parametrize("until", ["green", "ready"])
+@pytest.mark.parametrize("name", ["validate-greptile-config", "Greptile Review gate"])
+def test_a_failed_ci_check_with_the_name_of_a_bot_ends_the_wait(repo: Repo, until: str, name: str):
+    repo.github(checks=[CI, {"name": name, "bucket": "fail", "app": "github-actions"}], review=GREPTILE)
+
+    done = repo.wait("--until", until)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"check failed: {name}" in done.stdout
+
+
+def test_a_passed_ci_check_with_the_name_of_a_bot_is_no_review(repo: Repo):
+    repo.github(checks=[CI, {"name": "validate-greptile-config", "bucket": "pass"}])
+
+    done = repo.wait("--until", "ready", *SLOWLY)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "no review bot answered" in done.stdout
+
+
+# A person's "changes requested" stands until that person, or someone who dismisses it, says otherwise.
+
+
+def asked(repo: Repo, *later: dict) -> None:
+    """Someone asked for changes on an earlier commit, and then came `later`."""
+    repo.github(review=GREPTILE)
+    repo.pull_request(reviews=[reviewed(repo, "alice", "Round the total", "HEAD~1", 60, "CHANGES_REQUESTED"), *later])
+
+
+@pytest.mark.parametrize("later", ["nothing", "remark", "other"])
+def test_changes_requested_before_the_first_run_block_ready_and_show_with_green(repo: Repo, later: str):
+    asked(repo, *{"nothing": [], "remark": [reviewed(repo, "alice", "And this", number=61)],
+                  "other": [reviewed(repo, "bob", "Fine", number=61, state="APPROVED")]}[later])
+
+    ready, green = repo.wait("--until", "ready"), repo.wait("--until", "green")
+
+    assert ready.returncode == 1, ready.stdout + ready.stderr
+    assert "ready on" not in ready.stdout
+    assert "changes requested by alice" in ready.stdout and "#said-60" in ready.stdout
+    assert green.returncode == 0, green.stdout + green.stderr
+    assert "green on" in green.stdout and "changes requested by alice" in green.stdout
+
+
+@pytest.mark.parametrize("state", ["APPROVED", "DISMISSED"])
+def test_changes_requested_and_then_settled_do_not_block(repo: Repo, state: str):
+    asked(repo, reviewed(repo, "alice", "Fine", number=61, state=state))
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "alice" not in done.stdout
+
+
+def test_what_blocks_ready_is_said_at_once(repo: Repo):
+    asked(repo)
+    repo.github(threads=[THREAD])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "1 unresolved threads" in done.stdout and "changes requested by alice" in done.stdout
+
+
+# After a stop for a bot, `any-change` waits for the review that the agent asked for.
+
+
+@pytest.mark.parametrize("follows", ["check", "review", "summary", "edited summary"])
+def test_after_a_stop_for_a_bot_any_change_reports_the_review_that_follows(repo: Repo, follows: str):
+    repo.github(checks=[ran(), macroscope("skipping", title="Spending limit reached")])
+    repo.pull_request(comments=[said("macroscopeapp", "No verdict", 70)] if follows == "edited summary" else [])
+    stop = repo.wait("--until", "ready")
+    assert stop.returncode == 1 and "was skipped" in stop.stdout, stop.stdout
+    then = int(repo.waited()) + 100
+    if follows == "check":
+        repo.github_at(then, checks=[ran(), macroscope(started="2026-01-01T09:00:00Z")])
+    elif follows == "review":
+        repo.pull_request_at(then, reviews=[reviewed(repo, "macroscopeapp")])
+    else:
+        repo.pull_request_at(then, comments=[said("macroscopeapp", f"Verdict: Approved at `{repo.head()}`", 70)])
+
+    done = repo.wait("--until", "any-change")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert repo.waited() >= then
+    line, = done.stdout.splitlines()
+    assert "macroscope" in line and repo.head() in line and "was skipped" not in line
+
+
+@pytest.mark.parametrize("check, says", [(macroscope("skipping", title="Spending limit reached"), "was skipped"), (greptile("fail"), "failed")])
+def test_a_bot_review_that_did_not_end_well_is_an_event_once(repo: Repo, check: dict, says: str):
+    repo.github(checks=[ran(), {**check, "bucket": "pending"}])
+    repo.github_at(40, checks=[ran(), check])
+
+    first = repo.wait("--until", "any-change")
+    repo.wait("--until", "any-change")
+    last = repo.wait("--until", "any-change", *SLOWLY)
+
+    assert first.returncode == 0 and f"review check {says}" in first.stdout, first.stdout
+    assert last.stdout == ""
+
+
+def test_green_says_that_a_bot_review_was_skipped_and_goes_on(repo: Repo):
+    repo.github(checks=[{**CI, "after": 200}, macroscope("pending")])
+    repo.github_at(40, checks=[{**CI, "after": 200}, macroscope("skipping")])
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
+
+    done = repo.wait("--until", "green")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    first, last = done.stdout.splitlines()
+    assert "macroscope's review check was skipped" in first and "green on" in last
+
+
 # The help, the skill and the script agree on what an exit code means.
 
 FAILS, GONE = {"name": "test", "bucket": "fail"}, {"stderr": NO_NETWORK}
-THREAD = {"id": "PRRT_open", "path": "report.py", "line": 1, "body": "A question"}
 GREEN = {
     (0, "its checks passed"): lambda repo: None,
     (0, "the PR merged"): lambda repo: repo.pull_request(state="MERGED"),
@@ -1127,7 +1483,11 @@ OUTCOMES = {
     "green": GREEN,
     "ready": {
         **{key: case for key, case in GREEN.items() if key != (0, "its checks passed")},
-        (0, "its checks passed, a review bot reviewed it and no thread is unresolved"): lambda repo: repo.github(review=GREPTILE),
+        (0, "its checks passed, every expected review bot reviewed it, no thread is unresolved and no person requests changes"):
+            lambda repo: repo.github(review=GREPTILE),
+        (1, "a review bot's check failed, was cancelled or ended without a review"): lambda repo: repo.github(checks=[CI, greptile("fail")]),
+        (1, "a bot's review never came"): lambda repo: None,
+        (1, "a person requests changes"): lambda repo: asked(repo),
         (1, "a thread is unresolved"): lambda repo: repo.github(review=GREPTILE, threads=[THREAD]),
         (1, "the branch is behind its base"): lambda repo: (repo.github(review=GREPTILE), repo.pull_request(mergeStateStatus="BEHIND")),
     },
