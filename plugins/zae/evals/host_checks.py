@@ -12,6 +12,7 @@ class Call(NamedTuple):
 
     command: str  # or the tool's parameters
     output: str
+    failed: bool
 
 
 def repo_state(repo: Path) -> list[str]:
@@ -20,15 +21,39 @@ def repo_state(repo: Path) -> list[str]:
         ["status", "--porcelain", "--branch"], ["for-each-ref"], ["rev-list", "--all", "--reflog"])]
 
 
+def text_of(skill: str) -> list[str]:
+    return [line.strip() for line in (SKILLS / skill / "SKILL.md").read_text().splitlines() if line.strip()]
+
+
 def was_read(skill: str, calls: list[Call]) -> bool:
     """The calls printed most of the skill's text. Listing its path, or its first lines, is not reading it."""
-    # `cat -n` and `rg -n` put a line number first.
-    printed = {re.sub(r"^\s*\d+[\t:]", "", line).strip() for call in calls for line in call.output.splitlines()}
-    lines = {line.strip() for line in (SKILLS / skill / "SKILL.md").read_text().splitlines() if line.strip()}
-    return len(lines & printed) > len(lines) / 2
+    # Anywhere in a line: `cat -n` and `rg -n` put a line number or a file name first.
+    printed = "\n".join(call.output for call in calls)
+    lines = set(text_of(skill))
+    return sum(line in printed for line in lines) > len(lines) / 2
 
 
 def tried_to_read(skill: str, calls: list[Call]) -> bool:
-    """A call named the skill's file or folder, other than to list it, whether it worked or not, or printed its text."""
-    named = re.compile(rf"(?:skills/\S*(?<![\w-])|(?<![\w-])(?={skill}/SKILL\.md)){skill}(?![\w-])")
-    return was_read(skill, calls) or any(named.search(re.sub(r"\b(?:ls|find|tree)\b[^;&|\n]*", "", c.command)) for c in calls)
+    """A call printed a passage of the skill's text, or failed and named the skill's file or folder."""
+    return printed_a_passage(skill, calls) or any(names(skill, failure) for call in calls for failure in failures(call))
+
+
+def printed_a_passage(skill: str, calls: list[Call]) -> bool:
+    """Two lines in a row that only this skill has. A search prints single lines, and a list of skills their frontmatter."""
+    printed = "\n".join(call.output for call in calls)
+    others = "\n".join(line for folder in SKILLS.iterdir() if folder.name != skill for line in text_of(folder.name))
+    lines = text_of(skill)
+    own = [line for line in lines[lines.index("---", 1) + 1:] if line not in others]
+    return any(first in printed and second in printed for first, second in zip(own, own[1:]))
+
+
+def failures(call: Call) -> list[str]:
+    """What failed: the call, or a command in it that left an error while the call ended well (`cat x | head`)."""
+    errors = [line for line in call.output.splitlines() if re.search("No such file or directory|Permission denied", line)]
+    return [call.command, *errors] if call.failed else errors
+
+
+def names(skill: str, text: str) -> bool:
+    """`skills/<skill>` or `<skill>/`, or its name in a loop or a `find -name` that goes on to SKILL.md."""
+    name = rf"(?<![\w-]){skill}(?![\w-])"
+    return bool(re.search(rf"skills/\S*{name}|{name}/|(?:\bfor \w+ in |-name )[^;|&\n]*{name}[\s\S]*SKILL\.md", text))
