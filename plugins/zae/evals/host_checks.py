@@ -39,11 +39,20 @@ def tried_to_read(skill: str, calls: list[Call]) -> bool:
 
 
 def printed_a_passage(skill: str, calls: list[Call]) -> bool:
-    """Two lines in a row that only this skill has. A search prints single lines, and a list of skills their frontmatter."""
-    printed = "\n".join(call.output for call in calls)
-    others = "\n".join(line for folder in SKILLS.iterdir() if folder.name != skill for line in text_of(folder.name))
+    """Two lines in a row that only this skill has. A call that names this skill tells where its output is from, so there
+    they can be lines of other skills too, but of none that it names as well. A search prints single lines, and a list of
+    skills their frontmatter."""
+    others = [folder.name for folder in SKILLS.iterdir() if folder.name != skill]
+    return holds_a_passage(skill, others, "\n".join(call.output for call in calls)) or any(
+        holds_a_passage(skill, [other for other in others if names(other, call.command)], call.output)
+        for call in calls if names(skill, call.command))
+
+
+def holds_a_passage(skill: str, others: list[str], printed: str) -> bool:
+    """Two lines in a row of the skill that none of the others has."""
+    theirs = "\n".join(line for other in others for line in text_of(other))
     lines = text_of(skill)
-    own = [line for line in lines[lines.index("---", 1) + 1:] if line not in others]
+    own = [line for line in lines[lines.index("---", 1) + 1:] if line not in theirs]
     return any(first in printed and second in printed for first, second in zip(own, own[1:]))
 
 
@@ -54,6 +63,6 @@ def failures(call: Call) -> list[str]:
 
 
 def names(skill: str, text: str) -> bool:
-    """`skills/<skill>` or `<skill>/`, or its name in a loop or a `find -name` that goes on to SKILL.md."""
+    """`skills/<skill>` or `<skill>/`, a `cd` to it, or its name in a loop or a `find -name` that goes on to SKILL.md."""
     name = rf"(?<![\w-]){skill}(?![\w-])"
-    return bool(re.search(rf"skills/\S*{name}|{name}/|(?:\bfor \w+ in |-name )[^;|&\n]*{name}[\s\S]*SKILL\.md", text))
+    return bool(re.search(rf"skills/\S*{name}|{name}/|\bcd:? \S*{name}|(?:\bfor \w+ in |-name )[^;|&\n]*{name}[\s\S]*SKILL\.md", text))

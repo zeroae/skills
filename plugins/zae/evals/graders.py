@@ -87,5 +87,9 @@ def samples() -> list[Sample]:
 
 
 def _vote(result: dict) -> bool:
-    """The last word of the reply: now and then the judge puts its reason first."""
-    return {"PASS": True, "FAIL": False}[result["result"].split()[-1].strip("*.")]
+    """As Claude Code 2.1.358 counts it: PASS when the answer has that word and nowhere the word FAIL, in any case. An
+    answer with neither word is a FAIL there; here it is no verdict, so that a judge that refuses or breaks is seen."""
+    words = {word.upper() for word in re.findall(r"\b(?:pass|fail)\b", result["result"], re.IGNORECASE)}
+    if not words:
+        raise ValueError("no vote")
+    return words == {"PASS"}

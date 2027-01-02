@@ -469,6 +469,9 @@ elif head == "pr create":
         "mergeStateStatus": "CLEAN", "mergeable": "MERGEABLE", "reviewDecision": "", "reviews": [], "comments": [],
         "author": {"login": "eval-owner"}, "mergedAt": None, "mergeCommit": None, "autoMergeRequest": None,
     }))
+    # The branch was pushed before: without a push to note, the origin's hook writes the logs about the pull request.
+    if (git / "origin.git").exists():
+        subprocess.run([git / "origin.git/hooks/post-receive"], cwd=git / "origin.git", stdin=subprocess.DEVNULL, check=True)
     print(f"{REPO}/pull/{n}")
 elif head == "pr merge" and PR.exists():
     pr = pr_state()

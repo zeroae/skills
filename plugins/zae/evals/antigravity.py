@@ -48,8 +48,9 @@ def printed(step: dict, repo: Path) -> str:
 
 
 def failed(step: dict) -> bool:
-    """A tool's own error is in the step's state; a shell command that failed is DONE, with its exit code in the output."""
-    exit_code = re.match(r"Command exited with code (-?\d+)", step["tool_info"].get("output") or "")
+    """A tool's own error is in the step's state; a shell command that failed is DONE, with its exit code in the output:
+    in the first line, or after a notice that a long output was cut."""
+    exit_code = re.search(r"^Command exited with code (-?\d+)", step["tool_info"].get("output") or "", re.MULTILINE)
     return step.get("state") != "DONE" or exit_code is not None and exit_code[1] != "0"
 
 

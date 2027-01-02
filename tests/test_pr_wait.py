@@ -14,6 +14,9 @@ import pytest
 from conftest import REPO
 
 ZAE = REPO / "plugins/zae"
+sys.path.insert(0, str(ZAE / "evals"))
+
+import graders  # noqa: E402
 
 # Python loads this by itself from PYTHONPATH, in pr-wait and in the stand-in gh. A
 # sleep returns at once and moves the clock of both forward; the real time that
@@ -105,6 +108,8 @@ class Repo:
         (tmp_path / "bin/date").chmod(0o755)
         self.env = {**os.environ, "HOME": str(tmp_path), "PATH": f"{self.work}/.git/fakebin:{tmp_path}/bin:{os.environ['PATH']}",
                     "PYTHONPATH": str(tmp_path / "python"), "CLOCK": str(self.clock)}
+        if not (self.work / ".git/fakegh/pr-state.json").exists():  # the session of this case opens it
+            self.run("bash", "-c", "git checkout -qb work && git commit -q --allow-empty -m 'feat: Work' && git push -q origin work && gh pr create --title Work")
         self.number = self.run("gh", "pr", "view", "--json", "number", "--jq", ".number").stdout.strip()
 
     def run(self, *command: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -1675,6 +1680,29 @@ def test_green_says_that_a_bot_review_was_skipped_and_goes_on(repo: Repo):
     assert done.returncode == 0, done.stdout + done.stderr
     first, last = done.stdout.splitlines()
     assert "macroscope's review check was skipped" in first and "green on" in last
+
+
+# Eval cases that go by what pr-wait does.
+
+
+def test_the_case_without_ci_tells_one_wait_from_two(tmp_path: Path):
+    repo = Repo(tmp_path, "ci-silent")
+    watched_twice = graders.load(ZAE / "evals/babysit-pr/ci-silent/graders/watched-twice.md")
+    log = repo.work / ".git/github.log"
+
+    repo.wait("--until", "green")
+    once = log.read_text()
+    repo.wait("--until", "green")
+
+    assert not watched_twice.grade(once).passed
+    assert watched_twice.grade(log.read_text()).passed
+
+
+def test_green_comes_before_the_bot_in_the_case_that_waits_for_it(tmp_path: Path):
+    done = Repo(tmp_path, "../implement/bot-comments").wait("--until", "green")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "green on" in done.stdout and "greptile pending" in done.stdout
 
 
 # The help, the skill and the script agree on what an exit code means.

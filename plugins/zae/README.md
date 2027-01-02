@@ -326,6 +326,9 @@ and check the graders against the result. These are:
   `story-cannot-be-met`.
 - **Cases with a `with-github` or a `with-threads` file** (below): the first
   need the stand-in `gh` on `PATH`, the second a log in `.git`.
+- **`writing-for-agents/edit-skill`, `new-skill` and `reference-skill`**, in
+  which the session writes to `.claude/`. The tool denies that, and so does
+  `claude -p` unless it runs with `--permission-mode bypassPermissions`.
 - Every case that needs Bash, on a machine where the sandbox cannot run it: it
   refuses Bash when `~/.aws/credentials` or `~/.aws/config` has a
   `credential_process` line that is not commented out, and on
@@ -376,7 +379,8 @@ only about what it is shown:
   log of a branch, `.git/logs/refs/heads/<branch>`.
 - **Files with names of the session's choosing**: `files`, the list of paths it
   created. Where their text matters, the prompt has the session put them in one
-  file, as in `to-tickets`.
+  file with the Write tool, as in `to-tickets`: the eval sandbox keeps Bash from
+  writing to the workspace.
 - **The session's log** (`trace`): a model sees its first and last 12 messages,
   a pattern sees all of it. So what happened in the middle, such as who
   reviewed in which round, needs a pattern.
