@@ -1456,6 +1456,19 @@ def test_a_bot_whose_only_trace_was_on_a_commit_that_was_replaced_is_waited_for(
     assert repo.waited() >= pushed + 300 and "greptile done, macroscope done" in done.stdout
 
 
+def test_a_bot_with_only_another_check_is_not_expected_on_the_next_commit(repo: Repo):
+    security = {"name": "Greptile Security", **NEUTRAL}
+    repo.github(checks=[CI, macroscope(), security])
+    assert repo.wait("--until", "green").returncode == 0
+    repo.run("bash", "-c", PUSH)
+    repo.github(checks=[CI, macroscope()])
+
+    done = repo.wait("--until", "ready", *SLOWLY)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "greptile" not in done.stdout
+
+
 def test_a_bot_that_only_replied_is_not_expected(repo: Repo):
     repo.github(checks=[CI, macroscope()], threads=[REPLIED], review={"author": "someone", "human": True, "state": "COMMENTED", "body": "Look at the total"})
     repo.pull_request(resolved=[REPLIED["id"]], comments=[said("greptile-apps", "Agreed, that verdict was too optimistic.")])
@@ -1626,6 +1639,119 @@ def test_a_bot_review_that_did_not_end_well_is_an_event_once(repo: Repo, check: 
     assert last.stdout == ""
 
 
+# `--handled` names a bot whose review of this commit the agent has dealt with, whatever its check says.
+
+STOPS = [macroscope("skipping"), macroscope(**NEUTRAL), macroscope("cancel"), macroscope("fail"), macroscope("fail", conclusion="STALE"),
+         macroscope("fail", conclusion="TIMED_OUT")]
+HANDLED = ("--until", "ready", "--handled", "macroscope")
+
+
+def wrote(repo: Repo, trace: str, commit: str = "HEAD") -> dict:
+    """What `pull_request` takes for a review or a summary of Macroscope's."""
+    oid = repo.run("git", "rev-parse", commit).stdout.strip()
+    return {"reviews": [reviewed(repo, "macroscopeapp", commit=commit)]} if trace == "review" else {"comments": [said("macroscopeapp", f"Verdict: Approved at `{oid[:7]}`", 70)]}
+
+
+@pytest.mark.parametrize("check, trace", [*((check, "summary") for check in STOPS), *((check, "review") for check in STOPS if check != STOPS[1])])
+def test_a_handled_review_counts_in_spite_of_its_check(repo: Repo, check: dict, trace: str):
+    repo.github(checks=[CI, check])
+    repo.pull_request(**wrote(repo, trace))
+    assert repo.wait("--until", "ready").returncode == 1
+
+    done = repo.wait(*HANDLED)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    line, = done.stdout.splitlines()
+    assert f"ready on {repo.head()}" in line and "macroscope done (its review was handled, in spite of its check)" in line
+
+
+@pytest.mark.parametrize("commit", [None, "HEAD~1"])
+def test_handled_changes_nothing_for_a_bot_without_a_review_of_this_commit(repo: Repo, commit: str | None):
+    repo.github(checks=[CI, macroscope("skipping")])
+    repo.pull_request(**wrote(repo, "review", commit) if commit else {})
+
+    done = repo.wait(*HANDLED)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    line, = done.stdout.splitlines()
+    assert "macroscope's review check was skipped" in line
+
+
+def test_handled_waits_for_a_pending_bot(repo: Repo):
+    repo.github(checks=[CI, macroscope("pending")])
+    repo.github_at(200, checks=[CI, macroscope()])
+    repo.pull_request(**wrote(repo, "review"))
+
+    done = repo.wait(*HANDLED)
+
+    assert done.returncode == 0 and repo.waited() >= 200, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("other, says", [
+    (greptile("fail"), "greptile's review check failed"),
+    (greptile("pending"), None),
+    (None, "greptile has not reviewed"),
+])
+def test_handled_covers_no_other_bot(repo: Repo, other: dict | None, says: str | None):
+    written = wrote(repo, "review")
+    repo.pull_request(reviews=[*written["reviews"], reviewed(repo, "greptile-apps", commit="HEAD~1", number=51)])
+    repo.github(checks=[CI, macroscope("skipping"), *([other] if other else [])])
+
+    done = repo.wait(*HANDLED, *SLOWLY)
+
+    assert "ready on" not in done.stdout
+    assert done.returncode == (1 if says else 99) and (says or "") in done.stdout, done.stdout + done.stderr
+
+
+def test_two_bots_can_be_handled(repo: Repo):
+    repo.github(checks=[CI, macroscope("skipping"), greptile("fail", **LOW_SCORE)])
+    repo.pull_request(reviews=[*wrote(repo, "review")["reviews"], reviewed(repo, "greptile-apps", number=51)])
+
+    done = repo.wait(*HANDLED, "--handled", "greptile")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+@pytest.mark.parametrize("block, says", [
+    (lambda repo: repo.github(review={**GREPTILE, "author": "macroscopeapp"}, threads=[THREAD]), "1 unresolved threads"),
+    (lambda repo: asked(repo, *wrote(repo, "review")["reviews"]), "changes requested by alice"),
+    (lambda repo: repo.pull_request(mergeStateStatus="BEHIND"), "merge state is BEHIND"),
+])
+def test_what_else_ready_asks_for_holds_for_a_handled_bot_too(repo: Repo, block, says: str):
+    repo.pull_request(**wrote(repo, "review"))
+    block(repo)
+    repo.github(checks=[CI, macroscope("skipping")])
+
+    done = repo.wait(*HANDLED)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert says in done.stdout and "ready on" not in done.stdout
+
+
+def test_handled_ends_with_a_push(repo: Repo):
+    """What the bot writes about the next commit is news."""
+    repo.github(checks=[{**CI, "after": 100}, macroscope("fail")])
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
+    repo.at(40, PUSH)
+    repo.at(41, "python3 -c \"import json, subprocess; p = '.git/fakegh/pr-state.json'; s = json.load(open(p)); "
+                "sha = subprocess.check_output(['git', 'rev-parse', '--short=7', 'HEAD'], text=True).strip(); "
+                "s['comments'][0]['body'] = f'Verdict: The total is off at \`{sha}\`'; json.dump(s, open(p, 'w'))\"")
+    repo.pull_request(**wrote(repo, "summary"))
+
+    done = repo.wait(*HANDLED)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "macroscope's review check failed" in done.stdout and "ready on" not in done.stdout
+
+
+@pytest.mark.parametrize("args", [("--until", "green", "--handled", "greptile"), ("--until", "any-change", "--handled", "greptile"), ("--handled", "coderabbit")])
+def test_handled_is_for_ready_and_for_the_bots_that_ready_waits_for(repo: Repo, args: tuple[str, ...]):
+    done = repo.wait(*args)
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "--handled" in done.stdout
+
+
 # A bot's review is heard of: in a line of its own, or in the line that says that the bot finished.
 
 
@@ -1764,7 +1890,7 @@ OUTCOMES = {
         **{key: case for key, case in GREEN.items() if key != (0, "its checks passed")},
         (0, "its checks passed, every expected review bot reviewed it, no thread is unresolved and no person requests changes"):
             lambda repo: repo.github(review=GREPTILE),
-        (1, "a review bot's check failed, was cancelled or ended without a review"): lambda repo: repo.github(checks=[CI, greptile("fail")]),
+        (1, "a review bot's check failed, was cancelled or ended without a review, unless --handled counts its review"): lambda repo: repo.github(checks=[CI, greptile("fail")]),
         (1, "a bot's review never came"): lambda repo: None,
         (1, "a person requests changes"): lambda repo: asked(repo),
         (1, "a thread is unresolved"): lambda repo: repo.github(review=GREPTILE, threads=[THREAD]),
@@ -1808,3 +1934,20 @@ def test_the_script_exits_with_the_code_that_the_help_gives(repo: Repo, until: s
 
     assert done.returncode == code, done.stdout + done.stderr
     assert done.stdout
+
+
+@pytest.mark.parametrize("check", [macroscope("fail"), macroscope("skipping"), macroscope("cancel"), macroscope(**NEUTRAL),
+                                   macroscope("fail", conclusion="TIMED_OUT"), macroscope("fail", conclusion="STALE")])
+def test_the_skill_names_each_way_in_which_a_bots_check_stops_ready(repo: Repo, check: dict):
+    repo.github(checks=[CI, check])
+    ended = re.search(r"macroscope's review check (.+?),? (?:without a review, )?on ", repo.wait("--until", "ready").stdout)
+    skill = (ZAE / "skills/babysit-pr/SKILL.md").read_text()
+    listed = " ".join(re.search(r"^- `<bot>'s review check .+?: open the link", skill, re.DOTALL | re.MULTILINE)[0].split())
+
+    assert ended and f"{ended[1]}`" in listed, (ended, listed)
+
+
+def test_the_lines_of_the_help_fit_a_terminal(repo: Repo):
+    told = repo.run(str(ZAE / "skills/babysit-pr/scripts/pr-wait"), "--help").stdout
+
+    assert [line for line in told.splitlines() if len(line) > 90] == []
