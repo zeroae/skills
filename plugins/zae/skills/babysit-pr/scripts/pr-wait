@@ -65,8 +65,9 @@ Correctness Check"):
   no check              reviewed with a review of the head, or the bot's summary of it
 With --handled <bot>, a check that failed, was cancelled, timed out, went stale, was
 skipped or ended neutral stops ready no more, when the bot left a review or a summary of
-the head: the agent has handled it. That changes nothing else that ready asks for, and
-ends with a push.
+the head: the agent has handled it. That ends with a push, and when this run tells
+something new from the bot. It changes nothing else that ready asks for: a failed check
+that the base branch requires still stops it, because GitHub blocks that merge too.
 A review has a text of its own or starts a thread. GitHub shows a reply in a thread
 as a review too, and that one does not count. A check that someone else's app or
 workflow runs is CI, whatever its name.
@@ -538,6 +539,7 @@ class GitHub:
         # reviewed a commit before this head.
         self.behind: dict[tuple[str, str], int | None] = {}
         self.earlier: dict[str, frozenset[str]] = {}
+        self.heads: set[str] = set()  # every head that an answer named, also in a poll that counted for nothing
 
     def read(self, base_before: str | None) -> Snapshot:
         """One poll. Raises Moved when the pull request changed under it, and GhError
@@ -578,6 +580,7 @@ class GitHub:
         now = (data.get("repository") or {}).get("pullRequest")
         if not now:
             raise GhError("GitHub's answer does not hold the pull request", True)
+        self.heads.add(now["headRefOid"])
         if seen and any(now[key] != seen[key] for key in ("state", "headRefOid", "baseRefName", "baseRef")):
             raise Moved
         return data
@@ -750,6 +753,7 @@ class Watcher:
     def __init__(self, repo: str, pr: int, until: str, interval: int, handled: Sequence[str]) -> None:
         self.repo, self.pr, self.until, self.interval = repo, pr, until, interval
         self.handled = frozenset(handled)  # the bots whose review of the head the agent has handled
+        self.overtaken: set[str] = set()  # the bots that did something since, or got a new head
         self.github = GitHub(repo, pr)
         self.path = state_path(repo, pr)
         # Why there is no state to go on from, when there was one.
@@ -897,7 +901,7 @@ class Watcher:
         stops: dict[str, str] = {}
         seen_stops: set[str] = set()
         for bot, verdict in verdicts.items():
-            advisory, check = bot in ADVISORY_BOTS, verdict.check
+            advisory, check, events = bot in ADVISORY_BOTS, verdict.check, self.events
             summaries = [c for c in now.comments if review_bot(c) == bot]
             reviews = {f"c:{review['id']}": review for review in verdict.reviews}
             tag = " (advisory, not waited on)" if advisory and REVIEW_CHECKS[bot] not in now.required else ""
@@ -923,12 +927,14 @@ class Watcher:
                     f"failed: {', '.join(failed)}" if failed else "",
                 ]))
                 self.emit(key, f"{bot} finished on {short}{': ' + detail if detail else ''}{tag}")
+            if key not in self.reported:  # a new run of its check, which a later poll tells
+                self.overtaken.add(bot)
             if advisory or key not in self.reported:
                 continue
             # Also on the first look at the checks of a PR that was reopened, which prints no line
             # about them: what was there before is known from `hear`.
-            stood = finished and not self.baseline
-            if stood:
+            covered = finished and not self.baseline
+            if covered:
                 self.reported.update(reviews)
             for name, review in reviews.items():
                 self.tell(name, f"{bot} reviewed {short}: {snippet(review['body'])} {review['url']}")
@@ -936,9 +942,11 @@ class Watcher:
             for c in summaries:
                 new, old = digest(c["body"]), self.state["summaries"].get(c["id"])
                 self.state["summaries"][c["id"]] = new
-                if old != new and not stood and (old or verdict.stopped or self.baseline):
+                if old != new and not covered:
                     text = verdict_line(c["body"]) or snippet(c["body"])
                     self.tell(f"summary:{c['id']}:{new}", f"{bot} summary changed on {short}: {text} {c['url']}")
+            if self.events > events:
+                self.overtaken.add(bot)
         self.prev_stops = seen_stops
         return stops
 
@@ -981,8 +989,6 @@ class Watcher:
             gating = ", ".join(sorted(required)) or "none set, so every CI check gates"
             log(f"watching {self.repo}#{self.pr} until {self.until}; required checks: {gating}")
         if head != self.head:
-            if self.head:
-                self.handled = frozenset()  # no review of the new head is handled yet
             self.head, self.head_since, self.checks_since = head, time.monotonic(), None
             self.idle_since = None
         head_age = time.monotonic() - self.head_since
@@ -1030,11 +1036,14 @@ class Watcher:
         # Review bots on the current head.
         verdicts = {bot: judge(bot, now) for bot in GATING_BOTS + ADVISORY_BOTS}
         self.bots.update(bot for bot, verdict in verdicts.items() if verdict.lasting)
-        seen = self.bots | {bot for bot, verdict in verdicts.items() if verdict.expected}
-        handled = {bot for bot in self.handled if verdicts[bot].stopped and verdicts[bot].wrote}
-        stops = {bot: line for bot, line in self.hear_bots(now, verdicts).items() if bot not in handled}
+        expected = self.bots | {bot for bot, verdict in verdicts.items() if verdict.expected}
+        stops = self.hear_bots(now, verdicts)
+        if len(self.github.heads) > 1:
+            self.overtaken.update(self.handled)
+        handled = {bot for bot in self.handled - self.overtaken if verdicts[bot].stopped and verdicts[bot].wrote}
+        stops = {bot: line for bot, line in stops.items() if bot not in handled}
         bot_status: dict[str, str] = {}
-        for bot in (bot for bot in verdicts if bot in seen):
+        for bot in (bot for bot in verdicts if bot in expected):
             verdict, check = verdicts[bot], verdicts[bot].check
             status = {"reviewed": "done", "absent": "pending"}.get(verdict.kind, verdict.kind)
             if verdict.same_diff:
@@ -1044,8 +1053,8 @@ class Watcher:
             if bot in handled:
                 status = "done (its review was handled, in spite of its check)"
             bot_status[bot] = f"{bot} {status}"
-        expected = [bot for bot in GATING_BOTS if bot in seen]
-        absent = [bot for bot in expected if verdicts[bot].kind == "absent"]
+        awaited = [bot for bot in GATING_BOTS if bot in expected]
+        absent = [bot for bot in awaited if verdicts[bot].kind == "absent"]
         standing = changes_requested(now)
         people = ", ".join(who(review)[0] for review in standing)
 
@@ -1089,7 +1098,10 @@ class Watcher:
         if self.until != "any-change":
             if merge_state == "DIRTY":
                 self.finish(1, [dirty_line])
-            bot_lines = list(stops.values()) if self.until == "ready" else []
+            bot_lines = [*stops.values(), *(
+                f"--handled {bot} did not count: this run found something new from {bot}, or a push"
+                for bot in stops if bot in self.handled & self.overtaken
+            )] if self.until == "ready" else []
             if fail_lines or bot_lines:
                 self.finish(1, fail_lines + bot_lines)
             if not gate and not required and head_age >= NO_CHECKS_SECONDS:
@@ -1102,11 +1114,11 @@ class Watcher:
             if green and self.until == "green":
                 self.reported.add(checks_key)
                 self.finish(0, [f"green on {short}: {summary}{distance}"])
-            if self.until == "ready" and late and gate_done and (absent or not expected):
+            if self.until == "ready" and late and gate_done and (absent or not awaited):
                 lack = f"{' and '.join(absent)} {'has' if len(absent) == 1 else 'have'} not reviewed {short}" if absent else f"no review bot answered on {short}"
                 self.finish(1, [f"{lack}, {MISSING_SECONDS // 60} minutes after nothing else was running: {summary}"])
             # ready waits for the review of Greptile and Macroscope, never for CodeRabbit's.
-            if green and expected and all(verdicts[bot].kind == "reviewed" or bot in handled for bot in expected):
+            if green and awaited and all(verdicts[bot].kind == "reviewed" or bot in handled for bot in awaited):
                 blocks = [
                     f"blocked by {len(unresolved)} unresolved threads on {short}: {' '.join(unresolved)}" if unresolved else "",
                     f"blocked by changes requested by {people}: {' '.join(review['url'] for review in standing)}" if people else "",
