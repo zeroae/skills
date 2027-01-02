@@ -96,15 +96,29 @@ command to type and stops, so the work goes through the skill:
 - [`domain.md`](references/domain.md): `GLOSSARY.md` at the repo root, ADRs in `docs/adr/`
 - [`conventions.md`](references/conventions.md): titles, merging, labels and issue types
 
-So no repo needs setting up. A repo with its own `docs/agents/<file>` gets
-that file instead.
+So no repo needs setting up. A repo can replace three of these references
+with its own file: `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md`
+and `docs/agents/domain.md`. The conventions are not one of them: every repo
+gets zae's.
 
-In Claude Code, enabling foresight in the repo silences the hook, its tool
-check included. The repo's `.claude/settings.json` and
-`.claude/settings.local.json` decide, and the local one wins, so you can turn
-foresight on or off for yourself. In a worktree, the main checkout's local file
-wins, then the worktree's own, as in Claude Code. Foresight enabled in your own
-user settings leaves zae's hook on. Codex and Antigravity ignore Claude settings.
+The hook runs when a session starts, and again after `/clear` and after a
+compaction. A resumed session keeps the guidance it started with.
+
+In Claude Code, the hook and its tool check are silent where the project's
+settings enable foresight and foresight is installed on your machine. So each
+session has one process, and zae speaks in a repo that enables a foresight you
+have not installed. The hook reads the files that Claude Code reads, the later
+ones winning:
+
+1. `.claude/settings.json` in the folder the session started in
+2. `.claude/settings.local.json` in that folder
+3. `.claude/settings.local.json` at the repo's root, or at the main checkout's
+   root for a worktree
+
+So you can turn foresight on or off for yourself in a local file. The answer
+stays the same when the session changes folder later, and follows it into a
+worktree it moves to. Foresight enabled in your own user settings leaves zae's
+hook on, also in your home folder. Codex and Antigravity ignore Claude settings.
 
 In Claude Code, for each language the hook finds at the repo root
 or one folder down (Rust, Python, TypeScript, Go), it checks that the
@@ -113,6 +127,10 @@ server is on `PATH`. In a repo with tags, all hosts check that `git-cliff` or `u
 is there for the release notes. When something is missing, the session tells
 you once, with the command that fixes it, and installs nothing. When nothing
 is missing, the hook prints nothing about tools.
+
+The hook gives its checks 8 seconds, because the host stops it after 10. When
+git is too slow for a check, the skill list still comes, with a line that names
+what was not checked.
 
 ## Scripts
 
