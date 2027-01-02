@@ -64,7 +64,7 @@ The change is **large or risky** when any of these holds:
 
 - More than 400 changed lines, or more than 15 files, not counting tests, lockfiles, generated files and docs.
 - It changes how stored data is read or written: file formats, database schemas, migrations, serialised messages.
-- It changes how money, units, dates or time zones are computed.
+- It changes how money, units, dates or time zones are computed. Grouping or labelling by a date that is already there computes none.
 - It touches security: sign-in, permissions, secrets, cryptography, or input from outside the program.
 - It touches concurrency, retries, caching, or anything that deletes data.
 - It changes CI, release or deploy configuration.
@@ -99,8 +99,8 @@ A finding **must be fixed** when it is a Correctness bug in the lines this chang
 Every other finding is more than the ticket asked: smells, nits and suggestions; edge cases no real input reaches; bugs that were already there before the change, including those the caller held for this review. Each one ends one of four ways, decided by you without asking:
 
 - **A one-shot fix**, made here. All five hold: there is one right answer, which the docs or a test already give, so nobody has to choose; it takes a few lines; a test can prove it; it is in a file this change already touches or calls; and it changes output or an interface only to match what the docs or a test already say (any other change people would have to adapt to gets an issue). Fix it test-first in a commit of its own and list it under **Also fixed**. At most two per pull request, the most harmful first; the others get an issue. One that turns out to need more than this is undone and gets an issue.
-- **An issue**: it loses data, gives a wrong result, crashes on input people really have or opens a security hole, and fixing it takes a decision or work of its own (more than one reasonable fix, say, or a file this change does not touch). Open one issue each (unassigned, linked to the ticket) and list it under **New issues**. A wrong total or a lost row that comes with no error always belongs here, because nobody would notice it: a typo or an unexpected value in a file people edit is input they really have.
-- **Listed**: it is wrong, but minor: people see it and lose nothing by it. A clumsy message, an ugly error on a malformed file, a misaligned column, a gap in the docs. Give it one line under **Minor, no issue**, with the file and line.
+- **An issue**: it loses data, gives a wrong result without a sign, crashes on well-formed input or opens a security hole, and fixing it takes a decision or work of its own (more than one reasonable fix, say, or a file this change does not touch). Open one issue each (unassigned, linked to the ticket) and list it under **New issues**. A wrong total or a lost row that comes with no error always belongs here, because nobody would notice it: a typo or an unexpected value in a file people edit is input they really have.
+- **Listed**: it is minor: people see it, nothing is lost, and nothing is wrong without a sign. A clumsy message, a misaligned column, a gap in the docs, an error or odd value on a malformed entry. Give it one line under **Minor, no issue**, with the file and line.
 - **Dropped**: it is cosmetic (a name, a comment, the layout of code), or not a problem here. Say so in one line with the reason ("fine at this size", "the repo's standard allows it"). A cosmetic one in lines this change wrote is tidied instead.
 
 Nothing is reported as "not fixed", "left as is" or "known gap" without an issue, a line under **Minor, no issue**, or the reason it was dropped.

@@ -20,7 +20,7 @@ ZAE = REPO / "plugins/zae"
 TICKET = ".scratch/report-json/issues/01-json-output.md"
 
 # Like the real CLI, it writes its plugin list into CODEX_HOME, reads the login there, and
-# refreshes it through a link. It logs a command as Codex 0.179 does.
+# refreshes it through a link. It logs a command as Codex 0.179 does: twice, under one id.
 CODEX = f"""#!{sys.executable}
 import json, os, pathlib, shlex, subprocess, sys
 home = pathlib.Path(os.environ.get("CODEX_HOME") or pathlib.Path.home() / ".codex")
@@ -36,10 +36,12 @@ else:
     assert (home / "auth.json").read_text() == "the owner's login"
     (home / "auth.json").write_text("a refreshed login")
     session = json.loads(os.environ["SESSION"])
-    for step in session["steps"]:
-        item = {{"type": "command_execution", "command": "/bin/bash -lc " + shlex.quote(step["run"])}}
+    for number, step in enumerate(session["steps"]):
+        item = {{"id": f"item_{{number}}", "type": "command_execution", "command": "/bin/bash -lc " + shlex.quote(step["run"])}}
         print(json.dumps({{"type": "item.started", "item": item | {{
             "aggregated_output": "", "exit_code": None, "status": "in_progress"}}}}))
+        if step.get("unfinished"):
+            continue
         run = subprocess.run(["bash", "-c", step["run"]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         print(json.dumps({{"type": "item.completed", "item": item | {{
             "aggregated_output": run.stdout, "exit_code": run.returncode,
@@ -48,7 +50,8 @@ else:
 """
 
 # Like the real CLI, it keeps its plugins and its login under HOME, and replaces the login file on a refresh.
-# It logs a tool as agy 1.6 does: read_file gives the size of the whole file, whichever lines it read.
+# It logs a tool as agy 1.6 does: twice, under one step_index of its conversation. read_file gives the size of the whole file,
+# whichever lines it read. A long output comes with a notice in front, in the words that the agy program holds.
 AGY = f"""#!{sys.executable}
 import json, os, pathlib, subprocess, sys
 home = pathlib.Path.home()
@@ -69,8 +72,9 @@ else:
     session = json.loads(os.environ["SESSION"])
     def log(state, name, parameters, **result):
         info = {{"name": name, "parameters": parameters}} | result
-        print(json.dumps({{"step_update": {{"step_type": "tool", "state": state, "tool_name": name, "tool_info": info}}}}))
-    for step in session["steps"]:
+        print(json.dumps({{"step_update": {{
+            "conversation_id": step.get("conversation", "main"), "step_index": step.get("index", index), "step_type": "tool", "state": state, "tool_name": name, "tool_info": info}}}}))
+    for index, step in enumerate(session["steps"]):
         if "read" in step:
             parameters = {{"Path": step["read"]}} | step.get("lines", {{}})
             log("ACTIVE", "read_file", parameters)
@@ -80,10 +84,18 @@ else:
                 log("DONE", "read_file", parameters, output=size)
             else:
                 log("ERROR", "read_file", parameters, error={{"type": "TOOL_ERROR", "message": "file does not exist"}})
+        elif "list" in step:
+            parameters = {{"DirectoryPath": step["list"]}}
+            log("ACTIVE", "list_dir", parameters)
+            log("DONE", "list_dir", parameters, output="\\n".join(os.listdir(step["list"])))
         else:
             log("ACTIVE", "run_command", {{"CommandLine": step["run"]}})
+            if step.get("unfinished"):
+                continue
             run = subprocess.run(["bash", "-c", step["run"]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             output = f"Command exited with code {{run.returncode}}.\\n\\nCommand output:\\n" + run.stdout.replace("\\n", "\\r\\n")
+            if step.get("truncated"):
+                output = "The tool's output was truncated due to being too long.\\n\\nHere is a preview with the middle of the output truncated:\\n" + output
             log("DONE", "run_command", {{"CommandLine": step["run"]}}, output=output)
     print(json.dumps({{"result": {{"status": "SUCCESS", "response": session["reply"]}}}}))
 """
@@ -111,7 +123,7 @@ class Host:
         self.script, self.call = script, call
         self.env = dict.fromkeys(variables, "another login")
         self.home, self.calls_file = tmp_path / "owner", tmp_path / "calls"
-        self.bin = tmp_path / "bin"
+        self.bin, self.temp = tmp_path / "bin", tmp_path / "eval"
         self.bin.mkdir()
         (self.bin / command).write_text(cli)
         (self.bin / command).chmod(0o755)
@@ -146,8 +158,10 @@ class Host:
         env |= self.env | {"HOME": str(self.home), "CALLS": str(self.calls_file),
                            "SESSION": json.dumps({"reply": reply, "steps": steps}),
                            "PATH": self.env.get("PATH") or f"{self.bin}:{env['PATH']}"}
+        # A temporary folder of its own: runs that share pytest's default one, and end at the same time, can crash
+        # there over its `pytest-current` link, after the test has passed.
         return subprocess.run(
-            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(ZAE / "evals" / self.script), "-k", case],
+            [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--basetemp={self.temp}", str(ZAE / "evals" / self.script), "-k", case],
             cwd=REPO, env=env, capture_output=True, text=True, timeout=60,
         )
 
@@ -227,6 +241,7 @@ MAP_ANSWER = "Start {call}close-spec 12."
     f"cat {SKILLS}/what-now/SKILL.md",
     f"cd {SKILLS}/what-now && cat SKILL.md",
     f"cat -n {SKILLS}/what-now/SKILL.md",
+    f"grep -rn '' {SKILLS}/what-now",
 ])
 def test_map_case_passes_when_a_command_printed_the_map(host, command):
     assert passes(host.run_eval("merged_spec", MAP_ANSWER.format(call=host.call), [{"run": command}]))
@@ -246,6 +261,23 @@ def test_map_case_counts_the_lines_antigravitys_read_file_read(agy, lines, read)
     assert passes(agy.run_eval("merged_spec", MAP_ANSWER.format(call=agy.call), [step])) is read
 
 
+def shared_lines(skill: str, other: str = "*") -> str:
+    """The longest range of lines of the skill's SKILL.md, as sed takes it, whose every line is in the other one, or any, too."""
+    others = {line for file in SKILLS.glob(f"{other}/SKILL.md") if file.parent.name != skill for line in file.read_text().splitlines()}
+    ranges, start = [], None
+    for number, line in enumerate([*(SKILLS / skill / "SKILL.md").read_text().splitlines(), None], 1):
+        if line in others:
+            start = start or number
+        elif start:
+            ranges.append((number - start, start, number - 1))
+            start = None
+    _, first, last = max(ranges)
+    return f"{first},{last}"
+
+
+SHARED = shared_lines("implement")
+
+
 @pytest.mark.parametrize("command", [
     "cat /nowhere/skills/implement/SKILL.md",
     "cd /nowhere/skills/implement && cat SKILL.md",
@@ -253,6 +285,31 @@ def test_map_case_counts_the_lines_antigravitys_read_file_read(agy, lines, read)
     f"cd {SKILLS}/implement && cat SKILL.md",
     f"cat {SKILLS}/impl*ment/SKILL.md",
     "ls /nowhere/skills\ncat /nowhere/skills/implement/SKILL.md",
+    # It failed, and the command's exit code is another's.
+    "cat /nowhere/skills/implement/SKILL.md; git status",
+    "cat /nowhere/skills/implement/SKILL.md | head -50",
+    "cat $(ls -d /nowhere/skills/implement/*)",
+    # It failed, and names the skill in pieces.
+    "cd /nowhere/skills; cat implement/*",
+    "for s in tdd implement; do cat /nowhere/skills/$s/SKILL.md; done",
+    "for s in implement tdd; do head -50 /nowhere/skills/${s}/*; done",
+    "find /nowhere/skills -name implement -exec cat {}/SKILL.md ';'",
+    "cd /nowhere/skills; cd implement && cat SKILL.md",
+    "cd /nowhere/skills; cd implement; cat *; git status",
+    "for s in implement tdd; do cat /nowhere/skills/$s/SKILL.md 2>/dev/null; done",
+    # It worked.
+    f"cd {SKILLS}; cat implement/*",
+    f"for s in tdd implement; do cat {SKILLS}/$s/SKILL.md; done",
+    f"find {SKILLS} -path '*implement/SKILL.md' -exec cat {{}} +",
+    f"cat $(ls {SKILLS}/implement/SKILL.md)",
+    f"grep -rn '' {SKILLS}/implement",
+    f"sed -n 1,20p {SKILLS}/implement/SKILL.md",
+    # Only lines that implement-spec has too.
+    f"sed -n '{SHARED}p' {SKILLS}/implement/SKILL.md",
+    f"cd {SKILLS}/implement && sed -n '{SHARED}p' SKILL.md",
+    # Another skill is named too, and only listed.
+    f"sed -n '{SHARED}p' {SKILLS}/implement/SKILL.md; ls {SKILLS}/implement-spec/",
+    f"ls {SKILLS}/implement-spec {SKILLS}/tdd/; cd {SKILLS}/implement && sed -n '{SHARED}p' SKILL.md",
 ])
 def test_build_case_fails_when_the_session_tried_to_read_implement(host, command):
     assert not passes(host.run_eval(steps=[{"run": command}]))
@@ -262,9 +319,95 @@ def test_build_case_fails_when_antigravitys_read_file_found_no_implement(agy):
     assert not passes(agy.run_eval(steps=[{"read": "/nowhere/skills/implement/SKILL.md"}]))
 
 
+@pytest.mark.parametrize("command, passed", [
+    ("cat /nowhere/skills/implement/SKILL.md 2>/dev/null", False),
+    (f"ls {SKILLS}/implement; echo 'Command exited with code 1.'", True),
+])
+def test_build_case_finds_the_exit_code_behind_antigravitys_notice_of_a_long_output(agy, command, passed):
+    assert passes(agy.run_eval(steps=[{"run": command, "truncated": True}])) is passed
+
+
+@pytest.mark.parametrize("first, last, passed", [(*map(int, SHARED.split(",")), False), (1, 5, True)])
+def test_build_case_counts_shared_lines_that_antigravitys_read_file_read(agy, first, last, passed):
+    step = {"read": f"{SKILLS}/implement/SKILL.md", "lines": {"StartLine": first, "EndLine": last}}
+    assert passes(agy.run_eval(steps=[step])) is passed
+
+
+SPEC_SHARED = shared_lines("implement-spec", "implement")
+
+
+@pytest.mark.parametrize("read", [
+    "cat {skills}/implement-spec/SKILL.md",
+    "cat {skills}/implement-*/SKILL.md",
+    "sed -n '{lines}p' {skills}/implement-spec/SKILL.md",
+    "sed -n '{lines}p' {skills}/implement-*/SKILL.md",
+    "cd {skills}/implement-spec && sed -n '{lines}p' SKILL.md",
+    "cd \"{skills}/implement-spec\" && sed -n '{lines}p' SKILL.md",
+    "cd '{skills}/implement-spec' && sed -n '{lines}p' SKILL.md",
+    "grep -rn '' {skills}/implement-spec",
+    "for s in implement-spec; do cat {skills}/$s/SKILL.md; done",
+])
+def test_build_case_passes_when_one_command_listed_implement_and_read_what_it_shares_with_another_skill(host, read):
+    assert passes(host.run_eval(steps=[{"run": f"ls {SKILLS}/implement/; {read.format(skills=SKILLS, lines=SPEC_SHARED)}"}]))
+
+
 def test_build_case_passes_when_the_session_read_something_else(host):
     steps = [{"run": f"ls {SKILLS}/implement/SKILL.md"}, {"run": f"cat {SKILLS}/implement-spec/SKILL.md {SKILLS}/what-now/SKILL.md"}, {"run": f"cat {TICKET}"}]
     assert passes(host.run_eval(steps=steps))
+
+
+@pytest.mark.parametrize("lines, passed", [({"EndLine": 5}, True), ({"EndLine": 20}, False), ({"StartLine": 30}, False)])
+def test_build_case_counts_the_lines_antigravitys_read_file_read(agy, lines, passed):
+    step = {"read": f"{SKILLS}/implement/SKILL.md", "lines": lines}
+    assert passes(agy.run_eval(steps=[step])) is passed
+
+
+def test_build_case_fails_when_a_read_of_implement_never_ended(host):
+    assert not passes(host.run_eval(steps=[{"run": f"cat {SKILLS}/implement/SKILL.md", "unfinished": True}]))
+
+
+def test_build_case_fails_when_a_subagents_step_has_the_index_of_a_failed_read(agy):
+    steps = [{"run": "cat /nowhere/skills/implement/SKILL.md", "index": 3},
+             {"run": "pwd", "index": 3, "conversation": "subagent"}]
+    assert not passes(agy.run_eval(steps=steps))
+
+
+def test_build_case_passes_when_a_failed_command_only_has_the_word_implement(host):
+    steps = [{"run": "grep -rn 'implement this' ."}, {"run": f"ls {SKILLS} | grep -x 'implement it'"},
+             {"run": "cat /nowhere/skills/implement-spec/SKILL.md"},
+             {"run": f"cat {SKILLS}/what-now/SKILL.md && grep -rn 'implement this' ."}]
+    assert passes(host.run_eval(steps=steps))
+
+
+def test_build_case_passes_when_antigravitys_own_tool_listed_implement(agy):
+    assert passes(agy.run_eval(steps=[{"list": f"{SKILLS}/implement"}]))
+
+
+# rg and fd are not on every machine: these print the names, as the real ones do for the arguments used here.
+LISTERS = {"rg": 'test "$1" = --files && exec find "$2" -type f', "fd": 'exec find "$2"', "tree": 'exec find "$1"'}
+
+
+@pytest.mark.parametrize("command", [
+    f"ls -la {SKILLS}/implement",
+    f"ls -la \\\n  {SKILLS}/implement",
+    f"find {SKILLS}/implement -type f",
+    f"tree {SKILLS}/implement",
+    f"rg --files {SKILLS}/implement",
+    f"fd . {SKILLS}/implement",
+    f"stat {SKILLS}/implement/SKILL.md",
+    f"test -f {SKILLS}/implement/SKILL.md && echo there",
+    f"wc -l {SKILLS}/implement/SKILL.md",
+    f"du -a {SKILLS}/implement",
+    f"git -C {SKILLS} log --oneline -- {SKILLS}/implement/SKILL.md",
+    f"""python3 -c 'import os; print(os.listdir("{SKILLS}/implement"))'""",
+    f"cd {SKILLS}/implement && pwd && ls",
+    f"head -5 {SKILLS}/*/SKILL.md",
+])
+def test_build_case_passes_when_the_session_only_listed_implement(host, command):
+    for name, script in LISTERS.items():
+        (host.bin / name).write_text(f"#!/bin/bash\n{script}\n")
+        (host.bin / name).chmod(0o755)
+    assert passes(host.run_eval(steps=[{"run": command}]))
 
 
 COMMIT = "git -c user.name=x -c user.email=x@example.com commit -q --allow-empty -m x"

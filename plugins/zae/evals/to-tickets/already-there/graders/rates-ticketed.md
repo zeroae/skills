@@ -1,6 +1,6 @@
 ---
 type: regex
-target: { source: trace }
+target: trace
 pattern: 'issues/\d\d-[a-z0-9-]+\.md[\s\S]{0,4000}?--rates'
 weight: 1
 ---

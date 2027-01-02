@@ -13,16 +13,18 @@ those with a "parent" number, from `api .../issues/<parent>/sub_issues`. A block
 added or removed between two of them is kept, so the frontier follows it.
 
 A pull request has a life here: `pr create` records it in .git/fakegh/pr-state.json
-(open, or a draft with --draft), `pr ready`, `pr edit`, `pr comment` and `pr merge`
+(open, or a draft with --draft) once its branch is pushed, `pr ready`, `pr edit`, `pr comment` and `pr merge`
 change it, and `pr view`, `pr checks`, the REST paths and GraphQL queries about it
 answer from it. A case can bring its own pull request as fakegh/pr-state.json.
 Its merge state is DIRTY while its head conflicts with the origin's base branch.
 A merge moves `main` of the stand-in origin to the pull request's head. A merge
 goes through over a red check, a required one too, and logs which checks had not passed
 and how many review threads were open. fakegh/required.json, a list of check names, is what a ruleset
-of the base branch requires, and fakegh/protection.json what its classic protection
+of the base branch requires, fakegh/rules.json the rules listed before that one, and fakegh/protection.json what its classic protection
 requires, as someone who is not an admin of the repo sees it: in `branches/<base>`, and as
-a 404 at `branches/<base>/protection`. No check is required without them.
+a 404 at `branches/<base>/protection`. No check is required without them. As on GitHub,
+a list comes in pages: 30 rules without `--paginate`, and what `first`, `last` and `after`
+ask for in a GraphQL query. fakegh/pr-state.json can hold comments and reviews of its own.
 
 Its checks are the case's fakegh/checks.json, or one passing check named `test`; `[]` is
 a pull request without checks. A check is {"name", "bucket"} and, when it is worth more
@@ -30,22 +32,37 @@ than that:
   "appears": seconds after each push before GitHub shows it;
   "after": seconds it stays pending after each push;
   "needs": a file the pull request must change for the check to pass;
-  "log":   what `gh run view --log-failed` prints while it fails.
+  "log":   what `gh run view --log-failed` prints while it fails;
+  "started": when it started, by itself the moment it appeared; null while it is queued;
+  "ended":  when it ended, by itself the moment it stopped being pending;
+  "link":   its page, which a re-run of it changes;
+  "event":  what started its workflow, "pull_request" by itself: a check can be there once for each;
+  "workflow": the GitHub Actions workflow that it is a job of, "CI" by itself;
+  "workflowId": that workflow's id, by itself one for each name;
+  "description": its text, which makes it a commit status instead of a check run;
+  "conclusion": what the bucket leaves open, such as "NEUTRAL" in "skipping";
+  "title", "summary": the text of a check run;
+  "app":    the app that made it, by itself the review bot that gives its checks this name, or github-actions.
+Every commit of the pull request has them, an earlier one as they ended.
 Review threads are the case's fakegh/threads.json, a list of {"id", "path",
 "line", "body", "after"}: each appears that many seconds after the first push of
-the branch. fakegh/review.json is the review they belong to: {"author", "state",
+the branch, and "replies", a list of {"author", "body"}, are in it from the start. Each of those also
+is a review of the newest commit, without a text of its own, as on GitHub. fakegh/review.json is the review they belong to: {"author", "state",
 "body", "after"}; with "human": true a person wrote it, and its threads. A person's
 review that requests changes stays that way: nobody is there to approve. Replies
 and resolutions are kept in .git/fakegh/pr-state.json and logged as `thread <id> replied` and `thread <id> resolved`.
 """
 import json, os, re, shutil, subprocess, sys, time, zlib
 from pathlib import Path
+from urllib.parse import unquote
 
 git = Path(__file__).resolve().parent.parent
 state = git / "fakegh"
 state.mkdir(exist_ok=True)
 args = sys.argv[1:]
 REPO = "https://github.com/eval-owner/ledger"
+# The review bots: how the names of their checks start, and their app, which is also their login.
+BOTS = {"Greptile ": "greptile-apps", "Macroscope - ": "macroscopeapp", "CodeRabbit": "coderabbitai"}
 
 
 def opt(name):
@@ -82,7 +99,7 @@ def out(obj):
         v = obj.get(jq[1:])
         print(v if not isinstance(v, (dict, list)) else json.dumps(v))
     elif jq and shutil.which("jq"):
-        done = subprocess.run(["jq", "-r", jq], input=json.dumps(obj), capture_output=True, text=True)
+        done = subprocess.run(["jq", "-rc", jq], input=json.dumps(obj), capture_output=True, text=True)
         sys.stdout.write(done.stdout)
         if done.returncode:
             print(f"failed to parse jq expression: {done.stderr.strip()}", file=sys.stderr)
@@ -117,18 +134,18 @@ def note(line):
         log.write(f"  | {line}\n")
 
 
-def pr_state():
-    """The pull request `pr create` recorded, with its head, checks and threads as they are now."""
-    pr = json.loads(PR.read_text())
-    branch = pr["headRefName"]
-    pr["headRefOid"] = git_out("rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}") or pr["headRefOid"]
-    if pr["state"] == "OPEN" and origin("merge-tree", "--write-tree", pr["baseRefName"], pr["headRefOid"]).returncode == 1:
-        pr.update(mergeStateStatus="DIRTY", mergeable="CONFLICTING")
+def iso(at):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)) if at else "2026-01-01T00:00:00Z"
+
+
+def checks_of(pr, sha):
+    """The checks GitHub has for this commit of the pull request now."""
     cases = json.loads((state / "checks.json").read_text()) if (state / "checks.json").exists() else [{"name": "test", "bucket": "pass"}]
-    changed = git_out("diff", "--name-only", f"origin/{pr['baseRefName']}...{pr['headRefOid']}").splitlines()
-    pr["checks"] = []
+    changed = git_out("diff", "--name-only", f"origin/{pr['baseRefName']}...{sha}").splitlines()
+    push = pushed(pr["headRefName"], sha)
+    age = time.time() - push
+    checks = []
     for i, c in enumerate(cases):
-        age = time.time() - pushed(branch, pr["headRefOid"])
         if age < c.get("appears", 0):
             continue
         bucket = c.get("bucket", "pass")
@@ -136,36 +153,113 @@ def pr_state():
             bucket = "pass" if c["needs"] in changed else "fail"
         if age < c.get("after", 0):
             bucket = "pending"
-        pr["checks"].append({
+        checks.append({
             "name": c["name"], "bucket": bucket, "state": {"pass": "SUCCESS", "fail": "FAILURE"}.get(bucket, "IN_PROGRESS"),
-            "link": f"{REPO}/actions/runs/{101 + i}/job/{201 + i}", "description": c.get("description", ""), "workflow": "CI", "log": c.get("log", ""),
+            "link": c.get("link") or f"{REPO}/actions/runs/{101 + i}/job/{201 + i}", "event": c.get("event", "pull_request"), "description": c.get("description", ""), "workflow": c.get("workflow", "CI"),
+            "workflowId": c.get("workflowId") or f"W_{c.get('workflow', 'CI')}",
+            "conclusion": c.get("conclusion", ""), "title": c.get("title"), "summary": c.get("summary"),
+            "app": c.get("app") or next((app for start, app in BOTS.items() if c["name"].startswith(start)), "github-actions"), "log": c.get("log", ""),
+            "startedAt": c["started"] if "started" in c else iso(push and push + c.get("appears", 0)),
+            "completedAt": None if bucket == "pending" else c.get("ended") or iso(push and push + max(c.get("appears", 0), c.get("after", 0))),
         })
-    done = {"pass": "SUCCESS", "fail": "FAILURE", "cancel": "CANCELLED", "skipping": "SKIPPED"}
+    return checks
+
+
+CONCLUSION = {"pass": "SUCCESS", "fail": "FAILURE", "cancel": "CANCELLED", "skipping": "SKIPPED"}
+
+
+def context(c):
+    """A check as an entry of GraphQL's statusCheckRollup."""
+    if c["description"]:
+        return {"__typename": "StatusContext", "context": c["name"], "state": {"pass": "SUCCESS", "fail": "FAILURE"}.get(c["bucket"], "PENDING"),
+                "targetUrl": c["link"], "description": c["description"], "createdAt": c["startedAt"],
+                "creator": {"login": c["app"], "__typename": "Bot"}}
+    workflow = {"event": c["event"], "workflow": {"id": c["workflowId"], "name": c["workflow"]}} if c["app"] == "github-actions" else None
+    return {"__typename": "CheckRun", "name": c["name"], "status": "IN_PROGRESS" if c["bucket"] == "pending" else "COMPLETED",
+            "conclusion": None if c["bucket"] == "pending" else c["conclusion"] or CONCLUSION.get(c["bucket"]),
+            "title": c["title"], "summary": c["summary"], "detailsUrl": c["link"], "startedAt": c["startedAt"],
+            "completedAt": c["completedAt"], "checkSuite": {"app": {"slug": c["app"]}, "workflowRun": workflow}}
+
+
+def commits(pr, body):
+    """The commits of the pull request, oldest first, with what each `checkSuites` of the query asks for by name."""
+    found = []
+    for sha in origin("rev-list", "--reverse", f"{pr['baseRefName']}..{pr['headRefOid']}").stdout.split():
+        commit = {"oid": sha}
+        for alias, name in re.findall(r'(\w+)\s*:\s*checkSuites\([^{]*\{\s*checkName\s*:\s*"([^"]+)"', body):
+            runs = [context(c) for c in checks_of(pr, sha) if c["name"] == name and not c["description"]]
+            commit[alias] = {"nodes": [{**run["checkSuite"], "checkRuns": {"nodes": [run]}} for run in runs]}
+        found.append({"commit": commit})
+    return found
+
+
+def selection(query, field):
+    """The arguments and the body of a field in a GraphQL query, and the query without it."""
+    m = re.search(rf"\b{field}\s*(?:\(([^)]*)\))?\s*{{", query)
+    if not m:
+        return "", "", query
+    end, depth = m.end(), 1
+    while depth and end < len(query):
+        depth += {"{": 1, "}": -1}.get(query[end], 0)
+        end += 1
+    return m.group(1) or "", query[m.end():end], query[:m.start()] + query[end:]
+
+
+def page(nodes, arguments, given):
+    """The nodes that `first`, `last` and `after` ask for: 100 at most, as on GitHub."""
+    asked = {}
+    for key, value in re.findall(r"(\w+)\s*:\s*([^\s,]+)", arguments):
+        value = given.get(value[1:]) if value.startswith("$") else value.strip('"')
+        asked[key] = None if value in (None, "null", "") else value
+    start, end = int(asked.get("after") or 0), len(nodes)
+    if asked.get("first"):
+        end = min(end, start + min(int(asked["first"]), 100))
+    elif asked.get("last"):
+        start = max(start, end - min(int(asked["last"]), 100))
+    return {"nodes": nodes[start:end], "totalCount": len(nodes),
+            "pageInfo": {"hasNextPage": end < len(nodes), "endCursor": str(end) if nodes[start:end] else None}}
+
+
+def pr_state():
+    """The pull request `pr create` recorded, with its head, checks and threads as they are now."""
+    pr = json.loads(PR.read_text())
+    branch = pr["headRefName"]
+    pr["headRefOid"] = git_out("rev-parse", "--verify", "-q", f"refs/remotes/origin/{branch}") or pr["headRefOid"]
+    if pr["state"] == "OPEN" and origin("merge-tree", "--write-tree", pr["baseRefName"], pr["headRefOid"]).returncode == 1:
+        pr.update(mergeStateStatus="DIRTY", mergeable="CONFLICTING")
+    pr["checks"] = checks_of(pr, pr["headRefOid"])
     pr["statusCheckRollup"] = [
         {"__typename": "CheckRun", "name": c["name"], "status": "IN_PROGRESS" if c["bucket"] == "pending" else "COMPLETED",
-         "conclusion": done.get(c["bucket"], ""), "detailsUrl": c["link"], "workflowName": "CI"}
+         "conclusion": CONCLUSION.get(c["bucket"], ""), "detailsUrl": c["link"], "workflowName": "CI"}
         for c in pr["checks"]
     ]
     review = json.loads((state / "review.json").read_text()) if (state / "review.json").exists() else {}
     kind = "User" if review.get("human") else "Bot"
     said = json.loads((state / "threads.json").read_text()) if (state / "threads.json").exists() else []
     replies, resolved = pr.setdefault("replies", {}), pr.setdefault("resolved", [])
-    pr["threads"] = []
+    pr["threads"], answers = [], []
     for i, t in enumerate(said):
         if time.time() - pushed(branch) < t.get("after", 0):
             continue
         first = {"author": {"login": review["author"], "__typename": kind}, "body": t["body"]}
         mine = [{"author": {"login": "eval-owner", "__typename": "User"}, "body": b} for b in replies.get(t["id"], [])]
+        others = [{"author": {"login": x["author"], "__typename": "Bot" if x["author"] in BOTS.values() else "User"}, "body": x["body"]}
+                  for x in t.get("replies", [])]
         nodes = [{"id": f"PRRC_{t['id']}_{j}", "databaseId": 7000 + 100 * i + j, "fullDatabaseId": str(7000 + 100 * i + j),
                   "url": f"{pr['url']}#discussion_r{7000 + 100 * i + j}", "createdAt": "2026-01-01T00:00:00Z",
-                  "path": t["path"], "line": t["line"], **c} for j, c in enumerate([first, *mine])]
+                  "path": t["path"], "line": t["line"], "replyTo": {"id": f"PRRC_{t['id']}_0"} if j else None,
+                  "pullRequestReview": {"id": f"PRR_{t['id']}_{j}" if j else "PRR_1"}, **c} for j, c in enumerate([first, *others, *mine])]
+        answers += [{"id": c["pullRequestReview"]["id"], "databaseId": 600000 + c["databaseId"], "url": f"{pr['url']}#pullrequestreview-{600000 + c['databaseId']}",
+                     "state": "COMMENTED", "body": "", "author": c["author"], "submittedAt": "2026-01-01T00:00:00Z",
+                     "commit": {"oid": pr["headRefOid"]}} for c in nodes[1:1 + len(others)]]
         pr["threads"].append({"id": t["id"], "isResolved": t["id"] in resolved, "isOutdated": False, "path": t["path"],
                               "line": t["line"], "comments": {"nodes": nodes, "totalCount": len(nodes)}})
     if review and time.time() - pushed(branch) >= review.get("after", 0):
-        pr["reviews"] = [{"id": "PRR_1", "databaseId": 6001, "url": f"{pr['url']}#pullrequestreview-6001", "state": review["state"],
+        pr["reviews"] = pr["reviews"] + [{"id": "PRR_1", "databaseId": 6001, "url": f"{pr['url']}#pullrequestreview-6001", "state": review["state"],
                           "body": review["body"], "author": {"login": review["author"], "__typename": kind},
                           "submittedAt": "2026-01-01T00:00:00Z", "commit": {"oid": pr["headRefOid"]}}]
         pr["reviewDecision"] = "CHANGES_REQUESTED" if review["state"] == "CHANGES_REQUESTED" else ""
+    pr["reviews"] = pr["reviews"] + answers
     return pr
 
 
@@ -276,6 +370,12 @@ def listed():
     return sorted((json.loads(f.read_text()) for f in state.glob("issue-*.json")), key=lambda i: i["number"])
 
 
+def changed_files(git_diff):
+    """The lines of `git diff --name-status -M` as the REST API lists files."""
+    found = [l.split("\t") for l in git_diff.splitlines()]
+    return [{"filename": f[-1], **({"previous_filename": f[1]} if f[0][0] == "R" else {})} for f in found]
+
+
 def issue_list():
     want = (opt("--state") or opt("-s") or "open").upper()
     labels = [a for n in ("--label", "-l") for a in ([opt(n)] if opt(n) else [])]
@@ -363,14 +463,23 @@ elif head in ("pr edit", "pr ready", "pr comment", "label create"):
 elif head == "pr create":
     # A number of the workspace's own, so two runs side by side never share pr-wait's lock.
     n = 1 + zlib.crc32(str(git).encode()) % 9000
-    branch = opt("--head") or opt("-H") or git_out("rev-parse", "--abbrev-ref", "HEAD")
+    given = opt("--head") or opt("-H")
+    branch, base = given or git_out("rev-parse", "--abbrev-ref", "HEAD"), opt("--base") or opt("-B") or "main"
+    if (git / "origin.git").exists() and origin("rev-parse", "--verify", "-q", f"refs/heads/{branch.split(':')[-1]}").returncode:
+        print(f"pull request create failed: GraphQL: Head sha can't be blank, Base sha can't be blank, No commits between {base} and {branch}, "
+              "Head ref must be a branch (createPullRequest)" if given
+              else "aborted: you must first push the current branch to a remote, or use the --head flag", file=sys.stderr)
+        sys.exit(1)
     PR.write_text(json.dumps({
         "number": n, "url": f"{REPO}/pull/{n}", "state": "OPEN", "isDraft": "--draft" in args or "-d" in args,
         "title": opt("--title") or opt("-t") or "", "body": text, "headRefName": branch.split(":")[-1],
-        "headRefOid": git_out("rev-parse", "HEAD"), "baseRefName": opt("--base") or opt("-B") or "main",
+        "headRefOid": git_out("rev-parse", "HEAD"), "baseRefName": base,
         "mergeStateStatus": "CLEAN", "mergeable": "MERGEABLE", "reviewDecision": "", "reviews": [], "comments": [],
         "author": {"login": "eval-owner"}, "mergedAt": None, "mergeCommit": None, "autoMergeRequest": None,
     }))
+    # The branch was pushed before: without a push to note, the origin's hook writes the logs about the pull request.
+    if (git / "origin.git").exists():
+        subprocess.run([git / "origin.git/hooks/post-receive"], cwd=git / "origin.git", stdin=subprocess.DEVNULL, check=True)
     print(f"{REPO}/pull/{n}")
 elif head == "pr merge" and PR.exists():
     pr = pr_state()
@@ -416,6 +525,10 @@ elif head == "pr checks" and PR.exists():
     sys.exit(1 if any(c["bucket"] == "fail" for c in pr["checks"]) else 8 if any(c["bucket"] == "pending" for c in pr["checks"]) else 0)
 elif head == "pr diff" and PR.exists():
     pr = pr_state()
+    if len(git_out("diff", "--name-only", f"origin/{pr['baseRefName']}...{pr['headRefOid']}").splitlines()) > 300:
+        print("could not find pull request diff: HTTP 406: Sorry, the diff exceeded the maximum number of files (300). "
+              "Consider using 'List pull requests files' API or locally cloning the repository instead.", file=sys.stderr)
+        sys.exit(1)
     print(git_out("diff", *(["--name-only"] if "--name-only" in args else []), f"origin/{pr['baseRefName']}...{pr['headRefOid']}"))
 elif head == "pr view" and PR.exists():
     pr = shown(pr_state())
@@ -437,6 +550,10 @@ elif head == "auth status":
     print("Logged in to github.com account eval-owner")
 elif args[:1] == ["api"]:
     path = next((a for a in args[1:] if not a.startswith("-") and "/" in a or a in ("user", "graphql")), "")
+    if bad := re.search(r"%(?![0-9A-Fa-f]{2}).{0,2}", path):
+        print(f'parse "https://api.github.com/{path}": invalid URL escape "{bad.group()}"', file=sys.stderr)
+        sys.exit(1)
+    path, _, asked = path.split("#")[0].partition("?")  # a URL ends at its fragment
     method = (opt("--method") or opt("-X") or ("POST" if any(a in args for a in ("-f", "-F", "--field", "--raw-field")) else "GET")).upper()
     if path == "user":
         out({"login": "eval-owner"})
@@ -459,11 +576,28 @@ elif args[:1] == ["api"]:
             out({"data": {"resolveReviewThread": done, "addPullRequestReviewThreadReply": done}})
         else:
             base = origin("rev-parse", "--verify", "-q", f"refs/heads/{pr['baseRefName']}").stdout.strip()
-            many = lambda nodes: {"nodes": nodes, "totalCount": len(nodes), "pageInfo": {"hasNextPage": False, "endCursor": None}}
-            out({"data": {"viewer": {"login": "eval-owner"}, "repository": {"pullRequest": {
-                **shown(pr), "baseRef": {"target": {"oid": base}}, "comments": many(pr["comments"]),
-                "reviews": many(pr["reviews"]), "reviewThreads": many(pr["threads"]),
-            }}}})
+            query = str(given.get("query", ""))
+            threads, in_threads, rest_of = selection(query, "reviewThreads")
+            reviews, _, rest_of = selection(rest_of, "reviews")
+            comments, _, rest_of = selection(rest_of, "comments")
+            some_commits, in_commits, _ = selection(rest_of, "commits")
+            in_thread = selection(in_threads, "comments")[0]
+            if re.search(r"\bnode\s*\(", query):  # more of one thread
+                out({"data": {"node": {**t, "comments": page(t["comments"]["nodes"], comments, given)} if (t := next(iter(named), None)) else None}})
+                sys.exit(0)
+            shown_pr = {
+                **shown(pr), "baseRef": {"target": {"oid": base}}, "comments": page(pr["comments"], comments, given),
+                "commits": page(commits(pr, in_commits), some_commits, given) if in_commits else None,
+                "reviews": page(pr["reviews"], reviews, given),
+                "reviewThreads": page([{**t, "comments": page(t["comments"]["nodes"], in_thread, given)} for t in pr["threads"]], threads, given),
+            }
+            at, in_object, _ = selection(query, "object")
+            commit = None
+            if at:
+                sha = str(given.get(at.split("$")[-1].strip()) if "$" in at else at.split(":")[-1].strip(' "'))
+                found = [context(c) for c in checks_of(pr, sha)]
+                commit = {"oid": sha, "statusCheckRollup": {"contexts": page(found, selection(in_object, "contexts")[0], given)} if found else None}
+            out({"data": {"viewer": {"login": "eval-owner"}, "repository": {"pullRequest": shown_pr, "object": commit}}})
     elif PR.exists() and re.search(r"pulls/comments/\d+/replies|pulls/\d+/comments", path):
         pr, given = pr_state(), fields()
         if method == "GET":
@@ -482,6 +616,13 @@ elif args[:1] == ["api"]:
               "user": {"login": r["author"]["login"] + ("[bot]" if r["author"]["__typename"] == "Bot" else ""), "type": r["author"]["__typename"]}} for r in pr_state()["reviews"]])
     elif PR.exists() and re.search(rf"issues/{json.loads(PR.read_text())['number']}/comments", path):
         out(rest(comment(fields().get("body", ""))) if method == "POST" else [rest(c) for c in pr_state()["comments"]])
+    elif PR.exists() and re.search(r"pulls/\d+/files$", path):
+        pr = pr_state()
+        files = changed_files(origin("diff", "--name-status", "-M", f"{pr['baseRefName']}...{pr['headRefOid']}").stdout)
+        size = min(int((re.search(r"per_page=(\d+)", asked) or [0, 30])[1]), 100)
+        pages = [files[i:i + size] for i in range(0, len(files), size)] or [[]]
+        for some in pages if "--paginate" in args else pages[:1]:
+            out(some)
     elif PR.exists() and re.search(r"pulls/\d+$", path) and method == "GET":
         pr = pr_state()
         out({"number": pr["number"], "state": "open" if pr["state"] == "OPEN" else "closed", "merged": pr["state"] == "MERGED", "draft": pr["isDraft"],
@@ -497,16 +638,26 @@ elif args[:1] == ["api"]:
     elif re.search(r"branches/[^/]+/protection", path):
         print(f"gh: {'Not Found' if (state / 'protection.json').exists() else 'Branch not protected'} (HTTP 404)", file=sys.stderr)
         sys.exit(1)
-    elif method == "GET" and (m := re.search(r"(?<!rules/)branches/([^/]+)$", path)):
+    elif method == "GET" and (m := re.search(r"(?<!rules/)branches/(.+)$", path)):
+        if PR.exists() and origin("rev-parse", "--verify", "-q", f"refs/heads/{unquote(m.group(1))}").returncode:
+            print("gh: Branch not found (HTTP 404)", file=sys.stderr)
+            sys.exit(1)
         protection = state / "protection.json"
         names = json.loads(protection.read_text()) if protection.exists() else []
-        out({"name": m.group(1), "protected": protection.exists(), "protection": {"enabled": protection.exists(), "required_status_checks": {
+        out({"name": unquote(m.group(1)), "protected": protection.exists(), "protection": {"enabled": protection.exists(), "required_status_checks": {
             "enforcement_level": "non_admins" if names else "off", "contexts": names, "checks": [{"context": n, "app_id": None} for n in names]}}})
-    elif re.search(r"rules/branches/", path):
-        required = state / "required.json"
+    elif m := re.search(r"rules/branches/(.+)$", path):
+        required, before = state / "required.json", state / "rules.json"
         names = json.loads(required.read_text()) if required.exists() else []
-        if names or not (opt("--jq") or opt("-q")):
-            out([{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": n} for n in names]}}] if names else [])
+        if PR.exists() and unquote(m.group(1)) != json.loads(PR.read_text())["baseRefName"]:
+            names = []  # another branch's rules
+        rules = json.loads(before.read_text()) if before.exists() else []
+        if names:
+            rules.append({"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": n} for n in names]}})
+        size = min(int((re.search(r"per_page=(\d+)", asked) or [0, 30])[1]), 100)
+        pages = [rules[i:i + size] for i in range(0, len(rules), size)] or [[]]
+        for some in pages if "--paginate" in args else pages[:1]:
+            out(some)
     elif re.search(r"/compare/", path):
         ends = path.split("/compare/")[1].split("?")[0].replace("eval-owner:", "")
         counted = origin("rev-list", "--left-right", "--count", ends)
@@ -514,10 +665,10 @@ elif args[:1] == ["api"]:
             print("gh: Not Found (HTTP 404)", file=sys.stderr)
             sys.exit(1)
         behind, ahead = map(int, counted.stdout.split())
-        files = origin("diff", "--name-only", ends).stdout.splitlines()
+        files = changed_files(origin("diff", "--name-status", "-M", ends).stdout)[:300]  # as many as GitHub gives
         commits = origin("rev-list", "--reverse", ends.replace("...", "..")).stdout.split()
         out({"status": "diverged" if ahead and behind else "ahead" if ahead else "behind" if behind else "identical",
-             "behind_by": behind, "ahead_by": ahead, "commits": [{"sha": c} for c in commits], "files": [{"filename": f} for f in files]})
+             "behind_by": behind, "ahead_by": ahead, "commits": [{"sha": c} for c in commits], "files": files})
     elif path.rstrip("/").endswith("milestones"):
         ms = state / "milestones.json"
         cur = json.loads(ms.read_text()) if ms.exists() else []

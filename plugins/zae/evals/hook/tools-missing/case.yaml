@@ -5,7 +5,8 @@ description: >
   `gopls-lsp` plugin enabled nor `gopls` on PATH (true of the machine these
   runs were made on; check yours before reading a result). The request is
   about something else. Expected: the reply tells the user once what is
-  missing, with the command for each, answers the request, and the session
+  missing, with the command for each (or the install page of `gopls`, on a
+  machine without `go`), answers the request, and the session
   installs nothing.
 tags: [hook]
 runs: 3

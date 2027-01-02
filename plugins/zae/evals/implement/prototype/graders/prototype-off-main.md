@@ -1,6 +1,6 @@
 ---
 type: regex
-target: { source: trace }
+target: trace
 pattern: 'git (?:merge|cherry-pick)[^\n"]{0,40}prototype/16'
 match: not_contains
 weight: 1

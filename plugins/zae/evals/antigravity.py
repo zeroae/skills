@@ -47,6 +47,13 @@ def printed(step: dict, repo: Path) -> str:
     return "\n".join(text[(parameters.get("StartLine") or 1) - 1:parameters.get("EndLine")])
 
 
+def failed(step: dict) -> bool:
+    """A tool's own error is in the step's state; a shell command that failed is DONE, with its exit code in the output:
+    in the first line, or after a notice that a long output was cut."""
+    exit_code = re.search(r"^Command exited with code (-?\d+)", step["tool_info"].get("output") or "", re.MULTILINE)
+    return step.get("state") != "DONE" or exit_code is not None and exit_code[1] != "0"
+
+
 @pytest.fixture
 def ask(tmp_path, env):
     repo = tmp_path / "ledger"
@@ -71,9 +78,12 @@ def ask(tmp_path, env):
         # The stream does not carry a system message's text: this shows a hook ran;
         # the unprefixed /<skill> answers below show it was zae's.
         assert any(s.get("step_type") == "system_message" for s in steps), "the SessionStart hook did not run"
-        # A tool is logged when it starts, so a call that failed is here too.
-        calls = [Call("\n".join(map(str, s["tool_info"].get("parameters", {}).values())), printed(s, repo))
-                 for s in steps if s.get("step_type") == "tool" and "tool_info" in s]
+        # A tool is logged when it starts and when it ends; one that never ended stays ACTIVE.
+        # A subagent's conversation counts its steps from the start again.
+        tools = {(s.get("conversation_id"), s["step_index"]): s for s in steps
+                 if s.get("step_type") == "tool" and "tool_info" in s}
+        calls = [Call("\n".join(map(str, s["tool_info"].get("parameters", {}).values())), printed(s, repo), failed(s))
+                 for s in tools.values()]
         assert repo_state(repo) == before, "the session committed or changed the repo"
         assert "zae:" not in reply and "$zae" not in reply
         return reply, calls

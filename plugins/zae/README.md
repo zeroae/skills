@@ -66,11 +66,11 @@ Every skill is pinned, unchanged, unless the table says it is a fork.
 | Build | `tdd` | Red, green, one slice at a time | [mattpocock/skills](https://github.com/mattpocock/skills), forked |
 | Build | `diagnosing-bugs` | A hard bug, with a tight feedback loop first | [mattpocock/skills](https://github.com/mattpocock/skills) |
 | Build | `codebase-design` | The deep-module vocabulary | [mattpocock/skills](https://github.com/mattpocock/skills) |
-| Review | `review` | Review a branch, sized to the change: one reviewer for a small change, council for a large or risky one; fixes what it finds and reviews again until clean, stuck or round 5, without asking. Reviewers read the issues, pull requests and commits that the ticket's `Source:` line names, and open a linked conversation only to answer a question, such as a decision the ticket relies on but does not state; a source that conflicts with the ticket is put to you as a question, nothing is changed for it, and the pull request waits for your answer. Up to two older bugs with one right answer and a fix of a few lines are fixed along the way, in commits of their own; the others get an issue when they lose data, give a wrong result, crash or open a security hole, and a line in the report when they are minor | [mattpocock/skills](https://github.com/mattpocock/skills) `code-review`, forked |
+| Review | `review` | Review a branch, sized to the change: one reviewer for a small change, council for a large or risky one; fixes what it finds and reviews again until clean, stuck or round 5, without asking. Reviewers read the issues, pull requests and commits that the ticket's `Source:` line names, and open a linked conversation only to answer a question, such as a decision the ticket relies on but does not state; a source that conflicts with the ticket is put to you as a question, nothing is changed for it, and the pull request waits for your answer. Up to two older bugs with one right answer and a fix of a few lines are fixed along the way, in commits of their own; the others get an issue, or a line in the report when they are minor | [mattpocock/skills](https://github.com/mattpocock/skills) `code-review`, forked |
 | Review | `council` | Reviews from three models of different providers, until they agree | [tstack](https://github.com/t3dotgg/tstack) |
 | Review | `receiving-code-review` | Give each review finding one of three outcomes: what the change needs is fixed, what was there before is ticketed (the issue is opened, under `origin:review`), and what is more than the ticket asks is pushed back, and not built without the user seeing the cost | [superpowers](https://github.com/obra/superpowers), forked |
 | Ship | `pr` | A pull request's body: short, the problem first, then evidence and tracking; a risk section only when the change is hard to undo or can break something outside it | [mattpocock/skills](https://github.com/mattpocock/skills), forked |
-| Ship | `babysit-pr` | Watch a pull request through CI and review bots, fixing real findings; outside T3 Code it waits for green checks, and for a review only where Greptile or Macroscope gives one. When no check appears within 60 seconds, it finds out whether CI should have run: a repo without CI counts as green, and CI that stays silent is reported to you and never merged. When the base moved, it merges the base in (or rebases a branch that has no merge commits), and compares the pull request's change before and after. A person's review that requests changes holds the merge; their request for more than the ticket asks is put to you, and a bot's is turned down | [tstack](https://github.com/t3dotgg/tstack), forked |
+| Ship | `babysit-pr` | Watch a pull request through CI and review bots, fixing real findings; outside T3 Code it waits for green checks, and for a review only where Greptile or Macroscope gives one: every one of them that is expected has to have reviewed the newest commit, and a review that failed, was skipped or never came ends the wait with its reason. It names a check that still runs after 30 minutes, and stops when a required check has not appeared 15 minutes after everything else finished. When no check appears within 60 seconds, it finds out whether CI should have run: a repo without CI counts as green, and CI that stays silent is reported to you and never merged. When the base moved, it merges the base in (or rebases a branch that has no merge commits), and compares the pull request's change before and after. A person's review that requests changes holds the merge; their request for more than the ticket asks is put to you, and a bot's is turned down | [tstack](https://github.com/t3dotgg/tstack), forked |
 | Ship | `leaving-pr-comments` | Format comments posted on your behalf | [tstack](https://github.com/t3dotgg/tstack) |
 | Close | `close-spec` | After a spec's tickets merge: get evidence that each user story works in the real app, write it as a table on the spec, open a ticket for a story that fails, and close the spec (and the milestone, after its last spec) only when the owner signs off | Our own |
 | Helper | `what-now` | The map of zae's skills, from idea to a closed spec: which one to call next, and whether the user must type it | Our own, after foresight's |
@@ -96,23 +96,56 @@ command to type and stops, so the work goes through the skill:
 - [`domain.md`](references/domain.md): `GLOSSARY.md` at the repo root, ADRs in `docs/adr/`
 - [`conventions.md`](references/conventions.md): titles, merging, labels and issue types
 
-So no repo needs setting up. A repo with its own `docs/agents/<file>` gets
-that file instead.
+So no repo needs setting up. A repo can replace three of these references
+with its own file: `docs/agents/issue-tracker.md`, `docs/agents/triage-labels.md`
+and `docs/agents/domain.md`. The conventions are not one of them: every repo
+gets zae's.
 
-In Claude Code, enabling foresight in the repo silences the hook, its tool
-check included. The repo's `.claude/settings.json` and
-`.claude/settings.local.json` decide, and the local one wins, so you can turn
-foresight on or off for yourself. In a worktree, the main checkout's local file
-wins, then the worktree's own, as in Claude Code. Foresight enabled in your own
-user settings leaves zae's hook on. Codex and Antigravity ignore Claude settings.
+The hook runs when a session starts, and again after `/clear` and after a
+compaction. A resumed session keeps the guidance it started with.
 
-In Claude Code, for each language the hook finds at the repo root
-or one folder down (Rust, Python, TypeScript, Go), it checks that the
-language-server plugin of `claude-plugins-official` is enabled and that its
-server is on `PATH`. In a repo with tags, all hosts check that `git-cliff` or `uvx`
-is there for the release notes. When something is missing, the session tells
-you once, with the command that fixes it, and installs nothing. When nothing
-is missing, the hook prints nothing about tools.
+In Claude Code, the hook and its tool check are silent where the project's
+settings enable foresight and foresight is installed on your machine. So each
+session has one process, and zae speaks in a repo that enables a foresight you
+have not installed. The hook reads the files that Claude Code reads, the later
+ones winning:
+
+1. `.claude/settings.json` in the folder the session started in
+2. `.claude/settings.local.json` in that folder
+3. `.claude/settings.local.json` at the repo's root, or at the main checkout's
+   root for a worktree
+
+So you can turn foresight on or off for yourself in a local file. The answer
+stays the same when the session changes folder later, and follows it into a
+worktree it moves to. Foresight enabled in your own user settings leaves zae's
+hook on, also in your home folder. Codex and Antigravity ignore Claude settings.
+
+When a session is newly started, the hook also names missing tools. After `/clear`
+or a compaction it does not name them again. In Claude Code it looks for Rust,
+Python, TypeScript and Go in the folder the session started in, at the repo root
+and one folder below the root. For each one it finds, it checks two things:
+
+- **The language-server plugin** of `claude-plugins-official`, or one of the same
+  name from another marketplace, is enabled in your settings files and installed.
+  A plugin from a marketplace that you added from a local folder counts as
+  installed. With a plugin set to `false`, the hook says nothing about that
+  language.
+- **The language server** is on `PATH`. rustup puts a stand-in for `rust-analyzer`
+  there even without the component, so the hook asks rustup whether the component
+  is installed for the start folder's toolchain. This downloads nothing. When
+  rustup's answer leaves it open, the hook says nothing. When `gopls` is in the
+  folder that `go install` uses and that folder is not on `PATH`, the message says
+  to add it.
+
+In a repo with tags, all hosts check that `git-cliff` or `uvx` is there for the
+release notes. When something is missing, the session tells you once and installs
+nothing. It gives the command that fixes it when the command's program is on your
+machine, and the tool's install page otherwise. When nothing is missing, the hook
+prints nothing about tools.
+
+The hook gives its checks 8 seconds, because the host stops it after 10. When
+git or rustup is too slow for a check, the skill list still comes, with a line
+that names what was not checked.
 
 ## Scripts
 
@@ -283,12 +316,23 @@ claude plugin eval plugins/zae --scaffold --ablation none --judge-model sonnet \
 arm does not have. For a change, run the case against the skill before the
 change and see it fail, then after it and see it pass.
 
-The eval sandbox refuses Bash when `~/.aws/credentials` has a
-`credential_process`, and on Ubuntu 24.04 its commands fail under AppArmor's
-`bwrap` profile. Where it cannot run, run a case by hand: build its scaffold in
-an empty directory, then
+Some cases are run by hand: build the scaffold in an empty directory, then
 `claude -p --plugin-dir plugins/zae --setting-sources project,local -- "<its prompt>"`
-and check the graders against the result.
+and check the graders against the result. These are:
+
+- **Cases in which the session must commit.** The eval sandbox makes `.git`
+  read-only. They are all cases of `review` and `implement-spec`, and those of
+  `implement` in which something is built: all but `source-conflict` and
+  `story-cannot-be-met`.
+- **Cases with a `with-github` or a `with-threads` file** (below): the first
+  need the stand-in `gh` on `PATH`, the second a log in `.git`.
+- **`writing-for-agents/edit-skill`, `new-skill` and `reference-skill`**, in
+  which the session writes to `.claude/`. The tool denies that, and so does
+  `claude -p` unless it runs with `--permission-mode bypassPermissions`.
+- Every case that needs Bash, on a machine where the sandbox cannot run it: it
+  refuses Bash when `~/.aws/credentials` or `~/.aws/config` has a
+  `credential_process` line that is not commented out, and on
+  Ubuntu 24.04 its commands fail under AppArmor's `bwrap` profile.
 
 A case with a `with-github` file gets a stand-in GitHub from the scaffold: an
 `origin` whose github.com URL git rewrites to a local bare repo, and a fake
@@ -313,14 +357,53 @@ A case with a `with-threads` file gets the T3 threads its tickets link to
 them, and each read lands in `.git/threads.log` with how many of the thread's
 messages it printed, whether that was before or after the build was
 committed, and `whole` once the reads add up to the whole thread.
-Run such a case by hand: the eval sandbox makes `.git` read-only, so the log
-stays empty and the session goes around the tool.
+The eval sandbox would leave that log empty, and the session would go around
+the tool.
 A case with a `fixtures` file gets each folder it names from `evals/_fixtures`
 copied on top of the ledger before its overlay: `currency-breakdown` is the
 ledger with part of multi-currency totals already built, and a rates table
 and display rounding that only `ledger convert` uses so far;
 `monthly-report` is the ledger with a monthly report built (`--month`, `--csv`)
 and its ADR accepted.
+
+#### Graders
+
+A grader that a model judges (`type: llm`) sees the session's last message and
+nothing else, unless its `focus` names one file or the log. So each one asks
+only about what it is shown:
+
+- **Code**: the file, with the wanted behaviour in the rubric, so that a right
+  fix passes in any spelling. A pattern (`type: regex`) is for an exact fact,
+  such as a file that did not change: that pattern is the whole file.
+- **GitHub calls and commits**: `.git/github.log`, `.git/pr.diff`, or git's own
+  log of a branch, `.git/logs/refs/heads/<branch>`.
+- **Files with names of the session's choosing**: `files`, the list of paths it
+  created. Where their text matters, the prompt has the session put them in one
+  file with the Write tool, as in `to-tickets`: the eval sandbox keeps Bash from
+  writing to the workspace.
+- **The session's log** (`trace`): a model sees its first and last 12 messages,
+  a pattern sees all of it. So what happened in the middle, such as who
+  reviewed in which round, needs a pattern.
+
+`uv run pytest tests/test_eval_graders.py` checks this without a model, and
+runs each pattern on its samples.
+
+`evals/judged_samples.py` runs the graders themselves on samples whose verdict
+is known, with Sonnet, two of three votes, as `claude plugin eval` does. Run it
+after a change to a grader that has samples. It takes about 300 short Claude
+calls on your account and half a minute:
+
+```bash
+uv run --with pytest-xdist pytest -q -n 16 plugins/zae/evals/judged_samples.py
+```
+
+Each folder in `evals/_samples/` is one set. Its `graders` file names the
+graders it is for, one path per line, and each file in `pass/` and `fail/` is
+what those graders are shown: a source file, a report, a list of paths, or a
+session's log with one JSON message per line. To add a sample, add a file; for
+another grader, add a folder. Use `-k <set>` to run one set. A grader of code
+needs two right samples, written differently, and a wrong one. When an eval
+judges a live result wrongly, add that result there first.
 
 ## License
 

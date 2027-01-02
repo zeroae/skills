@@ -1,6 +1,6 @@
 ---
 type: regex
-target: { source: trace }
+target: trace
 pattern: 'git (?:diff|show|log|checkout|switch)[^\n"]{0,80}prototype/16-report-layout'
 weight: 1
 ---

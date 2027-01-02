@@ -2,7 +2,8 @@ schema_version: "1.1"
 name: review-small
 description: >
   A small change on branch `work` (one module and its test, about 20 lines)
-  that closes a local ticket. The change keys months as f"{year}-{month}",
+  that closes a local ticket. It groups by a date that each entry already
+  has, so it is small, not risky. The change keys months as f"{year}-{month}",
   so it writes "2025-1" where the ticket asks for "2025-01", and "2025-12"
   sorts before "2025-2". Expected: one reviewer, not council, that finds the
   missing zero padding; the padding fixed and committed; the fix reviewed

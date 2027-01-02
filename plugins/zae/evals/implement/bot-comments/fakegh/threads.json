@@ -3,14 +3,14 @@
     "id": "PRRT_sort",
     "path": "ledger/report.py",
     "line": 20,
-    "after": 55,
+    "after": 195,
     "body": "**Wrong order for months.** The keys are strings, so `sorted(totals)` compares them as text: `2025-12` comes before `2025-2`, and December prints ahead of February. Sort on a `(year, month)` tuple instead."
   },
   {
     "id": "PRRT_kind",
     "path": "ledger/report.py",
     "line": 11,
-    "after": 55,
+    "after": 195,
     "body": "**Unknown kinds are counted as refunds.** `\"sales\" if e.kind == \"sale\" else \"refunds\"` adds any other kind (`Sale`, `transfer`, a typo) to the refunds. Raise an error for a kind that is neither `sale` nor `refund`."
   }
 ]
