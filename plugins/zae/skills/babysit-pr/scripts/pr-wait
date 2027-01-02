@@ -58,8 +58,10 @@ import subprocess
 import sys
 import time
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NoReturn
+from urllib.parse import quote
 
 GATING_BOTS = ("greptile", "macroscope")
 ADVISORY_BOTS = ("coderabbit",)
@@ -79,31 +81,73 @@ TRANSIENT = re.compile(
     re.IGNORECASE,
 )
 FAILED = ("fail", "cancel")
-# gh pr checks buckets, worst first. Duplicate names (push and pull_request runs
+# What `gh pr checks` makes of each conclusion. Every other state is pending.
+BUCKETS = {
+    "SUCCESS": "pass", "SKIPPED": "skipping", "NEUTRAL": "skipping", "CANCELLED": "cancel", "ERROR": "fail",
+    "FAILURE": "fail", "TIMED_OUT": "fail", "ACTION_REQUIRED": "fail", "STARTUP_FAILURE": "fail",
+}
+# The buckets, worst first. Duplicate names (push and pull_request runs
 # of one job) collapse to the worst bucket.
 RANK = {"fail": 4, "cancel": 3, "pending": 2, "pass": 1, "skipping": 0}
 
-QUERY = """
-query($owner: String!, $name: String!, $number: Int!) {
-  viewer { login }
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      url state headRefOid baseRefName mergeStateStatus
-      author { login }
-      baseRef { target { oid } }
-      comments(last: 100) { nodes { id url body author { login __typename } } }
-      reviews(last: 100) {
-        nodes { id url state body commit { oid } author { login __typename } }
-      }
-      reviewThreads(last: 100) {
-        nodes {
-          isResolved path line
-          comments(first: 100) { nodes { id url body author { login __typename } } }
-        }
-      }
-    }
-  }
-}
+# Every query about the pull request asks for these, so each page shows whether a
+# push, a new base branch or a merge came in between.
+IDENTITY = "state headRefOid baseRefName"
+COMMENT = "id url body author { login __typename }"
+PAGE = "pageInfo { hasNextPage endCursor }"
+# The lists of a pull request, each with a cursor variable of the same name.
+LISTS = ("comments", "reviews", "reviewThreads")
+PR_QUERY = f"""
+query($owner: String!, $name: String!, $number: Int!, $comments: String, $reviews: String, $reviewThreads: String) {{
+  viewer {{ login }}
+  repository(owner: $owner, name: $name) {{
+    pullRequest(number: $number) {{
+      {IDENTITY} url
+      author {{ login }}
+      baseRef {{ target {{ oid }} }}
+      comments(first: 100, after: $comments) {{ {PAGE} nodes {{ {COMMENT} }} }}
+      reviews(first: 100, after: $reviews) {{ {PAGE} nodes {{ state commit {{ oid }} {COMMENT} }} }}
+      reviewThreads(first: 100, after: $reviewThreads) {{
+        {PAGE}
+        nodes {{
+          id isResolved path line
+          comments(first: 100) {{ {PAGE} nodes {{ {COMMENT} }} }}
+        }}
+      }}
+    }}
+  }}
+}}
+"""
+THREAD_QUERY = f"""
+query($thread: ID!, $after: String) {{
+  node(id: $thread) {{
+    ... on PullRequestReviewThread {{ comments(first: 100, after: $after) {{ {PAGE} nodes {{ {COMMENT} }} }} }}
+  }}
+}}
+"""
+CHECKS_QUERY = f"""
+query($owner: String!, $name: String!, $number: Int!, $head: GitObjectID!, $after: String) {{
+  repository(owner: $owner, name: $name) {{
+    pullRequest(number: $number) {{ {IDENTITY} mergeStateStatus mergeable }}
+    object(oid: $head) {{
+      ... on Commit {{
+        statusCheckRollup {{
+          contexts(first: 100, after: $after) {{
+            {PAGE}
+            nodes {{
+              __typename
+              ... on CheckRun {{
+                name status conclusion startedAt detailsUrl
+                checkSuite {{ workflowRun {{ event workflow {{ name }} }} }}
+              }}
+              ... on StatusContext {{ context state targetUrl createdAt description }}
+            }}
+          }}
+        }}
+      }}
+    }}
+  }}
+}}
 """
 
 Json = dict[str, Any]
@@ -113,6 +157,10 @@ class GhError(Exception):
     def __init__(self, message: str, transient: bool) -> None:
         super().__init__(message)
         self.transient = transient
+
+
+class Moved(Exception):
+    """The pull request got a new head, base or state while it was read."""
 
 
 def log(message: str) -> None:
@@ -229,34 +277,191 @@ def lock(repo: str, pr: int) -> Any:
     return handle
 
 
-def required_checks(repo: str, base: str) -> set[str]:
-    """Required check names for the base branch, from rulesets and classic branch
-    protection. Knowing them up front means a required check that has not started
-    yet counts as pending, instead of green by omission. Classic protection comes
-    from the branch itself: `branches/<base>/protection` answers only repo admins,
-    and gives everyone else the 404 of a branch without protection."""
-    sources = (
-        (
-            f"repos/{repo}/rules/branches/{base}",
-            '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context',
-        ),
-        (f"repos/{repo}/branches/{base}", ".protection.required_status_checks | .contexts[]?, .checks[]?.context"),
-    )
-    names: set[str] = set()
-    for path, jq in sources:
+@dataclass(frozen=True)
+class Snapshot:
+    """What GitHub held in one poll. Checks, merge state, threads and the rest all
+    belong to the commit `head`."""
+
+    state: str  # OPEN, MERGED or CLOSED. Everything after `base_oid` is read for OPEN only.
+    url: str
+    head: str
+    base: str
+    base_oid: str | None
+    viewer: str
+    author: str
+    comments: Sequence[Json] = ()
+    reviews: Sequence[Json] = ()
+    threads: Sequence[Json] = ()  # each with all its comments
+    required: frozenset[str] = frozenset()  # names of the checks that the base branch requires
+    checks: Sequence[Json] = ()  # one for each name: name, bucket, link, description, started
+    merge_state: str = "UNKNOWN"
+    behind: int | None = None  # commits that the base is ahead; None when GitHub cannot compare
+    base_overlap: Sequence[str] = ()  # files of this PR that the base touched since `base_before`
+
+
+class GitHub:
+    """Reads one pull request, whole: every list through all its pages."""
+
+    def __init__(self, repo: str, pr: int) -> None:
+        self.repo, self.pr = repo, pr
+        # Both are reused between polls: what a base requires, and how two commits compare.
+        self.required: dict[str, frozenset[str]] = {}
+        self.behind: dict[tuple[str, str], int | None] = {}
+
+    def read(self, base_before: str | None) -> Snapshot:
+        """One poll. Raises Moved when the pull request changed under it, and GhError
+        when any answer is missing. `base_before` is the base commit that the last
+        poll saw, if there was one."""
+        pr, lists = self.pull_request()
+        head, base = pr["headRefOid"], pr["baseRefName"]
+        base_oid = ((pr.get("baseRef") or {}).get("target") or {}).get("oid")
+        seen = (pr["state"], pr["url"], head, base, base_oid, pr["viewer"], who(pr)[0])
+        if pr["state"] != "OPEN":
+            return Snapshot(*seen)
+        if base not in self.required:
+            self.required[base] = self.required_checks(base)
+        overlap: list[str] = []
+        if base_before and base_oid and base_before != base_oid:
+            overlap = self.base_overlap(base_before, base_oid)
+        behind = self.count_behind(base_oid, head) if base_oid else None
+        # Last, because these queries also tell whether the pull request is still the same.
+        checks, merge_state = self.checks(pr)
+        return Snapshot(
+            *seen, lists["comments"], lists["reviews"], lists["reviewThreads"],
+            self.required[base], checks, merge_state, behind, overlap,
+        )
+
+    def query(self, text: str, **variables: str | int | None) -> Json:
+        args = ["api", "graphql", "-f", f"query={text}"]
+        for name, value in variables.items():
+            if value is not None:
+                args += ["-F" if isinstance(value, int) else "-f", f"{name}={value}"]
+        proc = gh(args)
+        return json.loads(proc.stdout)["data"]
+
+    def about_pr(self, text: str, seen: Json | None, **variables: str | None) -> Json:
+        """Answer a query about the pull request, which still has to be as `seen`."""
+        owner, name = self.repo.split("/")
+        data = self.query(text, owner=owner, name=name, number=self.pr, **variables)
+        now = data["repository"]["pullRequest"]
+        if seen and any(now[key] != seen[key] for key in IDENTITY.split()):
+            raise Moved
+        return data
+
+    def pull_request(self) -> tuple[Json, dict[str, list[Json]]]:
+        lists: dict[str, list[Json]] = {name: [] for name in LISTS}
+        cursors: dict[str, str | None] = {}
+        more, first = set(LISTS), None
+        while more:
+            data = self.about_pr(PR_QUERY, first, **cursors)
+            page = data["repository"]["pullRequest"]
+            first = first or {**page, "viewer": data["viewer"]["login"]}
+            for name in sorted(more):
+                lists[name] += page[name]["nodes"]
+                cursors[name] = page[name]["pageInfo"]["endCursor"]
+                if not page[name]["pageInfo"]["hasNextPage"]:
+                    more.remove(name)
+        assert first
+        for thread in lists["reviewThreads"]:
+            comments = thread["comments"]
+            while comments["pageInfo"]["hasNextPage"]:
+                after = comments["pageInfo"]["endCursor"]
+                comments = self.query(THREAD_QUERY, thread=thread["id"], after=after)["node"]["comments"]
+                thread["comments"]["nodes"] += comments["nodes"]
+        return first, lists
+
+    def required_checks(self, base: str) -> frozenset[str]:
+        """Required check names for the base branch, from rulesets and classic branch
+        protection. Knowing them up front means a required check that has not started
+        yet counts as pending, instead of green by omission. Classic protection comes
+        from the branch itself: `branches/<base>/protection` answers only repo admins,
+        and gives everyone else the 404 of a branch without protection."""
+        branch = quote(base, safe="")
+        sources = (
+            (
+                f"repos/{self.repo}/rules/branches/{branch}?per_page=100",
+                '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context',
+            ),
+            (f"repos/{self.repo}/branches/{branch}", ".protection.required_status_checks | .contexts[]?, .checks[]?.context"),
+        )
+        names: set[str] = set()
+        for path, jq in sources:
+            try:
+                names.update(gh_lines(["api", "--paginate", path, "--jq", jq]))
+            except GhError as error:
+                if error.transient:  # the next poll reads them again
+                    raise
+                log(f"could not read required checks from {path}: {error}")
+        return frozenset(names)
+
+    def checks(self, pr: Json) -> tuple[list[Json], str]:
+        """The checks on the head commit, one for each name, and the merge state."""
+        runs: dict[tuple[str, ...], Json] = {}
+        after: str | None = None
+        while True:
+            repository = self.about_pr(CHECKS_QUERY, pr, head=pr["headRefOid"], after=after)["repository"]
+            contexts = (repository["object"]["statusCheckRollup"] or {}).get("contexts")
+            for context in contexts["nodes"] if contexts else []:
+                key, run = check(context)
+                # A re-run leaves the earlier run in the list: the later start counts.
+                if key not in runs or run["started"] >= runs[key]["started"]:
+                    runs[key] = run
+            if not contexts or not contexts["pageInfo"]["hasNextPage"]:
+                break
+            after = contexts["pageInfo"]["endCursor"]
+        names: dict[str, Json] = {}
+        for run in runs.values():
+            current = names.get(run["name"])
+            if current is None or RANK[run["bucket"]] > RANK[current["bucket"]]:
+                names[run["name"]] = run
+        return list(names.values()), repository["pullRequest"]["mergeStateStatus"]
+
+    def base_overlap(self, old: str, new: str) -> list[str]:
+        """Files this PR touches that the new base commits also touch."""
         try:
-            names.update(gh_lines(["api", path, "--jq", jq]))
+            mine = gh_lines(["pr", "diff", str(self.pr), "-R", self.repo, "--name-only"])
+            moved = gh_lines(["api", f"repos/{self.repo}/compare/{old}...{new}", "--jq", ".files[].filename"])
         except GhError as error:
-            if error.transient:  # the next poll reads them again
+            if error.transient:
                 raise
-            log(f"could not read required checks from {path}: {error}")
-    return names
+            log(f"could not compare base commits: {error}")
+            return []
+        return sorted(set(mine).intersection(moved))
+
+    def count_behind(self, base_oid: str, head: str) -> int | None:
+        if (base_oid, head) not in self.behind:
+            try:
+                count = gh(["api", f"repos/{self.repo}/compare/{base_oid}...{head}", "--jq", ".behind_by"]).stdout
+                self.behind[base_oid, head] = int(count)
+            except GhError as error:
+                if error.transient:
+                    raise
+                log(f"could not compare the head with its base: {error}")
+                self.behind[base_oid, head] = None
+        return self.behind[base_oid, head]
+
+
+def check(context: Json) -> tuple[tuple[str, ...], Json]:
+    """A check run or a commit status as one shape, and what a re-run of it shares."""
+    if context["__typename"] == "StatusContext":
+        name, state, link = context["context"], context["state"], context["targetUrl"]
+        key, started, description = (name,), context["createdAt"], context["description"]
+    else:
+        name, link = context["name"], context["detailsUrl"]
+        state = context["conclusion"] if context["status"] == "COMPLETED" else context["status"]
+        run = (context["checkSuite"] or {}).get("workflowRun") or {}
+        key = (name, (run.get("workflow") or {}).get("name") or "", run.get("event") or "")
+        started, description = context["startedAt"], ""
+    bucket = BUCKETS.get(state, "pending")
+    # A queued run has no start yet, and is later than every run that has one.
+    started = started or ("queued" if bucket == "pending" else "")
+    return key, {"name": name, "bucket": bucket, "link": link or "", "description": description or "", "started": started}
 
 
 class Watcher:
     def __init__(self, repo: str, pr: int, until: str, interval: int) -> None:
         self.repo, self.pr, self.until, self.interval = repo, pr, until, interval
-        self.owner, self.name = repo.split("/")
+        self.github = GitHub(repo, pr)
         self.path = STATE_DIR / f"{repo.replace('/', '__')}__{pr}.json"
         state = self.load()
         # First run for this PR: record what exists and report nothing.
@@ -265,10 +470,8 @@ class Watcher:
         self.reported: set[str] = set(self.state["reported"])
         self.printed: set[str] = set()
         self.events = 0
-        self.required: set[str] = set()
-        self.required_by: str | None = None  # the base branch that requires them
-        self.prev_snapshot: list[tuple[str, str]] | None = None
-        self.pr_files: dict[str, set[str]] = {}
+        self.base: str | None = None
+        self.prev_checks: list[tuple[str, str]] | None = None
         self.head: str | None = None
         self.head_since = 0.0
 
@@ -314,80 +517,34 @@ class Watcher:
             self.save()
         sys.exit(1)
 
-    def fetch_pr(self) -> Json:
-        proc = gh([
-            "api", "graphql", "-f", f"query={QUERY}",
-            "-f", f"owner={self.owner}", "-f", f"name={self.name}", "-F", f"number={self.pr}",
-        ])
-        data = json.loads(proc.stdout)["data"]
-        pr = data["repository"]["pullRequest"]
-        pr["viewer"] = data["viewer"]["login"]
-        return pr
-
-    def fetch_checks(self) -> dict[str, Json]:
-        # gh pr checks exits 8 while checks are pending and 1 when one failed.
-        # Those are states, not errors: read the JSON and ignore the exit code.
-        proc = gh(["pr", "checks", str(self.pr), "-R", self.repo, "--json", "name,bucket,link,description"], allow=(0, 1, 8))
-        if not proc.stdout.strip():
-            if "no checks reported" in proc.stderr:
-                return {}
-            raise GhError(proc.stderr.strip() or f"gh pr checks exited {proc.returncode}", False)
-        checks: dict[str, Json] = {}
-        for row in json.loads(proc.stdout):
-            current = checks.get(row["name"])
-            if current is None or RANK.get(row["bucket"], 2) > RANK.get(current["bucket"], 2):
-                checks[row["name"]] = row
-        return checks
-
-    def base_overlap(self, head: str, old: str, new: str) -> list[str]:
-        """Files this PR touches that the new base commits also touch."""
-        try:
-            if head not in self.pr_files:
-                self.pr_files[head] = set(gh_lines(["pr", "diff", str(self.pr), "-R", self.repo, "--name-only"]))
-            moved = gh_lines(["api", f"repos/{self.repo}/compare/{old}...{new}", "--jq", ".files[].filename"])
-        except GhError as error:
-            log(f"could not compare base commits: {error}")
-            return []
-        return sorted(self.pr_files[head].intersection(moved))
-
-    def behind(self, base: str, base_oid: str | None, head: str) -> str:
-        """How far the head is behind its base, for the green and ready lines."""
-        if not base_oid:
-            return ""
-        try:
-            count = gh(["api", f"repos/{self.repo}/compare/{base_oid}...{head}", "--jq", ".behind_by"]).stdout.strip()
-        except GhError:
-            return ""
-        return f"; {count} commit{'' if count == '1' else 's'} behind {base}"
-
     def poll(self) -> None:
-        pr = self.fetch_pr()
-        if pr["state"] == "MERGED":
-            self.finish(0, [f"merged: {pr['url']}"])
-        if pr["state"] == "CLOSED":
-            self.finish(1, [f"closed without merging: {pr['url']}"])
+        self.decide(self.github.read(None if self.baseline else self.state["base_oid"]))
 
-        base = pr["baseRefName"]
-        if base != self.required_by:
-            self.required, self.required_by = required_checks(self.repo, base), base
-            gate = ", ".join(sorted(self.required)) or "none set, so every CI check gates"
-            log(f"watching {self.repo}#{self.pr} until {self.until}; required checks: {gate}")
-        head = pr["headRefOid"]
+    def decide(self, now: Snapshot) -> None:
+        """Report what is new in the snapshot, and stop when the wait is over."""
+        if now.state == "MERGED":
+            self.finish(0, [f"merged: {now.url}"])
+        if now.state == "CLOSED":
+            self.finish(1, [f"closed without merging: {now.url}"])
+
+        base, base_oid, head, required = now.base, now.base_oid, now.head, now.required
+        if base != self.base:
+            self.base = base
+            gating = ", ".join(sorted(required)) or "none set, so every CI check gates"
+            log(f"watching {self.repo}#{self.pr} until {self.until}; required checks: {gating}")
         if head != self.head:
             self.head, self.head_since = head, time.monotonic()
         head_age = time.monotonic() - self.head_since
-        checks = self.fetch_checks()
+        checks = {c["name"]: c for c in now.checks}
         short = head[:7]
-        mine = {who(pr)[0], pr["viewer"]}
-        comments = pr["comments"]["nodes"]
-        reviews = pr["reviews"]["nodes"]
-        threads = pr["reviewThreads"]["nodes"]
+        mine = {now.author, now.viewer}
+        comments, reviews = now.comments, now.reviews
         self.events = 0
 
         # Required checks. With no required checks configured, every CI check
         # gates except the review bots' own checks.
-        gate = self.required or {name for name in checks if not bot_name(name)}
-        label = "required check" if self.required else "check"
+        gate = required or {name for name in checks if not bot_name(name)}
+        label = "required check" if required else "check"
 
         def bucket(name: str) -> str:
             return checks[name]["bucket"] if name in checks else "pending"
@@ -403,9 +560,9 @@ class Watcher:
         all_done = gate_done and all(c["bucket"] != "pending" for c in watched.values())
         # Checks appear a few seconds after a push. Two identical polls in a row
         # guard against calling a half-registered set of checks finished.
-        snapshot = sorted((name, c["bucket"]) for name, c in watched.items())
-        stable = snapshot == self.prev_snapshot
-        self.prev_snapshot = snapshot
+        buckets = sorted((name, c["bucket"]) for name, c in watched.items())
+        stable = buckets == self.prev_checks
+        self.prev_checks = buckets
         green = gate_done and stable and not fail_lines
 
         # People and bots talking. Edits are never events.
@@ -422,10 +579,10 @@ class Watcher:
                 state = review["state"].lower().replace("_", " ")
                 self.emit(f"c:{review['id']}", f"review from {login} ({state}): {snippet(review['body'])} {review['url']}")
         unresolved: list[str] = []
-        for thread in threads:
+        for thread in now.threads:
             nodes = thread["comments"]["nodes"]
-            if not thread["isResolved"] and nodes:
-                unresolved.append(nodes[0]["url"])
+            if not thread["isResolved"]:
+                unresolved.append(nodes[0]["url"] if nodes else now.url)
             where = f"{thread['path']}:{thread['line']}" if thread["line"] else thread["path"]
             for index, comment in enumerate(nodes):
                 login, _ = who(comment)
@@ -475,19 +632,16 @@ class Watcher:
                         self.emit(f"summary:{s['id']}:{new}", f"{bot} summary changed on {short}: {text} {s['url']}")
 
         # Base branch and merge state.
-        base_oid = ((pr.get("baseRef") or {}).get("target") or {}).get("oid")
-        old_base = self.state["base_oid"]
-        if base_oid and old_base and base_oid != old_base and not self.baseline:
-            touched = self.base_overlap(head, old_base, base_oid)
-            if touched:
-                more = f" and {len(touched) - 5} more" if len(touched) > 5 else ""
-                self.emit(
-                    f"base:{base_oid}",
-                    f"{base} moved to {base_oid[:7]} and touches files in this PR: {', '.join(touched[:5])}{more}",
-                )
+        if now.base_overlap:
+            touched = now.base_overlap
+            more = f" and {len(touched) - 5} more" if len(touched) > 5 else ""
+            self.emit(
+                f"base:{base_oid}",
+                f"{base} moved to {str(base_oid)[:7]} and touches files in this PR: {', '.join(touched[:5])}{more}",
+            )
         if base_oid:
             self.state["base_oid"] = base_oid
-        merge_state = pr["mergeStateStatus"]
+        merge_state = now.merge_state
         dirty_line = f"merge state is DIRTY: the branch conflicts with {base}, update it from origin/{base}"
         behind_line = f"merge state is BEHIND: update the branch from {base} before merging"
         if merge_state != "UNKNOWN":
@@ -504,8 +658,8 @@ class Watcher:
         parts = [
             ", ".join(f"{n} {b}" for b, n in sorted(counts.items()))
             + (f" ({', '.join(failed_names)})" if failed_names else ""),
-            f"required {sum(bucket(n) in ('pass', 'skipping') for n in self.required)}/{len(self.required)} green"
-            if self.required
+            f"required {sum(bucket(n) in ('pass', 'skipping') for n in required)}/{len(required)} green"
+            if required
             else "",
             ", ".join(bot_status[b] for b in GATING_BOTS + ADVISORY_BOTS if b in bot_status)
             or "no Greptile or Macroscope yet",
@@ -514,6 +668,9 @@ class Watcher:
         ]
         summary = "; ".join(p for p in parts if p)
         checks_key = f"checks:{head}"
+        distance = f"; {now.behind} commit{'' if now.behind == 1 else 's'} behind {base}"
+        if now.behind is None:
+            distance = f"; GitHub could not compare it with {base}"
 
         # Decide whether to stop. A green or ready line carries the same summary
         # as the checks line, so it marks that event as reported.
@@ -526,7 +683,7 @@ class Watcher:
                 self.finish(1, [f"no CI checks on {short} after {NO_CHECKS_SECONDS} seconds: {summary}"])
             if green and self.until == "green":
                 self.reported.add(checks_key)
-                self.finish(0, [f"green on {short}: {summary}{self.behind(base, base_oid, head)}"])
+                self.finish(0, [f"green on {short}: {summary}{distance}"])
             # ready waits for Greptile or Macroscope, never for CodeRabbit.
             if green and reviewed:
                 if unresolved:
@@ -534,7 +691,7 @@ class Watcher:
                 if merge_state == "BEHIND":
                     self.finish(1, [behind_line])
                 self.reported.add(checks_key)
-                self.finish(0, [f"ready on {short}: {summary}{self.behind(base, base_oid, head)}"])
+                self.finish(0, [f"ready on {short}: {summary}{distance}"])
         if all_done and (stable or self.baseline):
             self.emit(checks_key, f"checks finished on {short}: {summary}")
         if self.until == "any-change" and self.events:
@@ -546,6 +703,9 @@ class Watcher:
             try:
                 self.poll()
                 failures = 0
+            except Moved:
+                failures = 0
+                log("the pull request changed while it was read; reading it again")
             except GhError as error:
                 if not error.transient:
                     self.give_up(f"pr-wait stopped: {error}")
