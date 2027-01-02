@@ -13,7 +13,7 @@ those with a "parent" number, from `api .../issues/<parent>/sub_issues`. A block
 added or removed between two of them is kept, so the frontier follows it.
 
 A pull request has a life here: `pr create` records it in .git/fakegh/pr-state.json
-(open, or a draft with --draft), `pr ready`, `pr edit`, `pr comment` and `pr merge`
+(open, or a draft with --draft) once its branch is pushed, `pr ready`, `pr edit`, `pr comment` and `pr merge`
 change it, and `pr view`, `pr checks`, the REST paths and GraphQL queries about it
 answer from it. A case can bring its own pull request as fakegh/pr-state.json.
 Its merge state is DIRTY while its head conflicts with the origin's base branch.
@@ -38,6 +38,7 @@ than that:
   "link":   its page, which a re-run of it changes;
   "event":  what started its workflow, "pull_request" by itself: a check can be there once for each;
   "workflow": the GitHub Actions workflow that it is a job of, "CI" by itself;
+  "workflowId": that workflow's id, by itself one for each name;
   "description": its text, which makes it a commit status instead of a check run;
   "conclusion": what the bucket leaves open, such as "NEUTRAL" in "skipping";
   "title", "summary": the text of a check run;
@@ -155,6 +156,7 @@ def checks_of(pr, sha):
         checks.append({
             "name": c["name"], "bucket": bucket, "state": {"pass": "SUCCESS", "fail": "FAILURE"}.get(bucket, "IN_PROGRESS"),
             "link": c.get("link") or f"{REPO}/actions/runs/{101 + i}/job/{201 + i}", "event": c.get("event", "pull_request"), "description": c.get("description", ""), "workflow": c.get("workflow", "CI"),
+            "workflowId": c.get("workflowId") or f"W_{c.get('workflow', 'CI')}",
             "conclusion": c.get("conclusion", ""), "title": c.get("title"), "summary": c.get("summary"),
             "app": c.get("app") or next((app for start, app in BOTS.items() if c["name"].startswith(start)), "github-actions"), "log": c.get("log", ""),
             "startedAt": c["started"] if "started" in c else iso(push and push + c.get("appears", 0)),
@@ -172,7 +174,7 @@ def context(c):
         return {"__typename": "StatusContext", "context": c["name"], "state": {"pass": "SUCCESS", "fail": "FAILURE"}.get(c["bucket"], "PENDING"),
                 "targetUrl": c["link"], "description": c["description"], "createdAt": c["startedAt"],
                 "creator": {"login": c["app"], "__typename": "Bot"}}
-    workflow = {"event": c["event"], "workflow": {"name": c["workflow"]}} if c["app"] == "github-actions" else None
+    workflow = {"event": c["event"], "workflow": {"id": c["workflowId"], "name": c["workflow"]}} if c["app"] == "github-actions" else None
     return {"__typename": "CheckRun", "name": c["name"], "status": "IN_PROGRESS" if c["bucket"] == "pending" else "COMPLETED",
             "conclusion": None if c["bucket"] == "pending" else c["conclusion"] or CONCLUSION.get(c["bucket"]),
             "title": c["title"], "summary": c["summary"], "detailsUrl": c["link"], "startedAt": c["startedAt"],
@@ -461,11 +463,17 @@ elif head in ("pr edit", "pr ready", "pr comment", "label create"):
 elif head == "pr create":
     # A number of the workspace's own, so two runs side by side never share pr-wait's lock.
     n = 1 + zlib.crc32(str(git).encode()) % 9000
-    branch = opt("--head") or opt("-H") or git_out("rev-parse", "--abbrev-ref", "HEAD")
+    given = opt("--head") or opt("-H")
+    branch, base = given or git_out("rev-parse", "--abbrev-ref", "HEAD"), opt("--base") or opt("-B") or "main"
+    if (git / "origin.git").exists() and origin("rev-parse", "--verify", "-q", f"refs/heads/{branch.split(':')[-1]}").returncode:
+        print(f"pull request create failed: GraphQL: Head sha can't be blank, Base sha can't be blank, No commits between {base} and {branch}, "
+              "Head ref must be a branch (createPullRequest)" if given
+              else "aborted: you must first push the current branch to a remote, or use the --head flag", file=sys.stderr)
+        sys.exit(1)
     PR.write_text(json.dumps({
         "number": n, "url": f"{REPO}/pull/{n}", "state": "OPEN", "isDraft": "--draft" in args or "-d" in args,
         "title": opt("--title") or opt("-t") or "", "body": text, "headRefName": branch.split(":")[-1],
-        "headRefOid": git_out("rev-parse", "HEAD"), "baseRefName": opt("--base") or opt("-B") or "main",
+        "headRefOid": git_out("rev-parse", "HEAD"), "baseRefName": base,
         "mergeStateStatus": "CLEAN", "mergeable": "MERGEABLE", "reviewDecision": "", "reviews": [], "comments": [],
         "author": {"login": "eval-owner"}, "mergedAt": None, "mergeCommit": None, "autoMergeRequest": None,
     }))

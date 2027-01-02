@@ -1,6 +1,7 @@
 """What the Codex and Antigravity evals check alike about a session: the repo it left, and what it read."""
 import re
 import subprocess
+from fnmatch import fnmatch
 from pathlib import Path
 from typing import NamedTuple
 
@@ -40,12 +41,25 @@ def tried_to_read(skill: str, calls: list[Call]) -> bool:
 
 def printed_a_passage(skill: str, calls: list[Call]) -> bool:
     """Two lines in a row that only this skill has. A call that names this skill tells where its output is from, so there
-    they can be lines of other skills too, but of none that it names as well. A search prints single lines, and a list of
+    they can be lines of other skills too, but of none that it read as well. A search prints single lines, and a list of
     skills their frontmatter."""
-    others = [folder.name for folder in SKILLS.iterdir() if folder.name != skill]
-    return holds_a_passage(skill, others, "\n".join(call.output for call in calls)) or any(
-        holds_a_passage(skill, [other for other in others if names(other, call.command)], call.output)
+    return only_from(skill, "\n".join(call.output for call in calls)) or any(
+        holds_a_passage(skill, [other for other in all_but(skill) if opens(other, call.command) or only_from(other, call.output)], call.output)
         for call in calls if names(skill, call.command))
+
+
+def all_but(skill: str) -> list[str]:
+    return [folder.name for folder in SKILLS.iterdir() if folder.name != skill]
+
+
+def only_from(skill: str, printed: str) -> bool:
+    return holds_a_passage(skill, all_but(skill), printed)
+
+
+def opens(skill: str, command: str) -> bool:
+    """The command names a file in the skill's folder, also with a glob, or goes into the folder. Listing the folder is neither."""
+    folders = re.findall(r"""([^\s/;|&'"]+)/(?=[^\s/;|&'"])""", command) + re.findall(r"""\bcd:? (?:[^\s;|&'"]*/)?([^\s/;|&'"]+)""", command)
+    return any(fnmatch(skill, folder) for folder in folders)
 
 
 def holds_a_passage(skill: str, others: list[str], printed: str) -> bool:

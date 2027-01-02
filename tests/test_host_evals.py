@@ -261,11 +261,11 @@ def test_map_case_counts_the_lines_antigravitys_read_file_read(agy, lines, read)
     assert passes(agy.run_eval("merged_spec", MAP_ANSWER.format(call=agy.call), [step])) is read
 
 
-def shared_lines() -> str:
-    """The longest range of lines of implement's SKILL.md, as sed takes it, whose every line is in another skill too."""
-    others = {line for file in SKILLS.glob("*/SKILL.md") if file.parent.name != "implement" for line in file.read_text().splitlines()}
+def shared_lines(skill: str, other: str = "*") -> str:
+    """The longest range of lines of the skill's SKILL.md, as sed takes it, whose every line is in the other one, or any, too."""
+    others = {line for file in SKILLS.glob(f"{other}/SKILL.md") if file.parent.name != skill for line in file.read_text().splitlines()}
     ranges, start = [], None
-    for number, line in enumerate([*(SKILLS / "implement/SKILL.md").read_text().splitlines(), None], 1):
+    for number, line in enumerate([*(SKILLS / skill / "SKILL.md").read_text().splitlines(), None], 1):
         if line in others:
             start = start or number
         elif start:
@@ -275,7 +275,7 @@ def shared_lines() -> str:
     return f"{first},{last}"
 
 
-SHARED = shared_lines()
+SHARED = shared_lines("implement")
 
 
 @pytest.mark.parametrize("command", [
@@ -307,6 +307,9 @@ SHARED = shared_lines()
     # Only lines that implement-spec has too.
     f"sed -n '{SHARED}p' {SKILLS}/implement/SKILL.md",
     f"cd {SKILLS}/implement && sed -n '{SHARED}p' SKILL.md",
+    # Another skill is named too, and only listed.
+    f"sed -n '{SHARED}p' {SKILLS}/implement/SKILL.md; ls {SKILLS}/implement-spec/",
+    f"ls {SKILLS}/implement-spec {SKILLS}/tdd/; cd {SKILLS}/implement && sed -n '{SHARED}p' SKILL.md",
 ])
 def test_build_case_fails_when_the_session_tried_to_read_implement(host, command):
     assert not passes(host.run_eval(steps=[{"run": command}]))
@@ -330,8 +333,20 @@ def test_build_case_counts_shared_lines_that_antigravitys_read_file_read(agy, fi
     assert passes(agy.run_eval(steps=[step])) is passed
 
 
-def test_build_case_passes_when_one_command_listed_implement_and_read_what_it_shares_with_another_skill(host):
-    assert passes(host.run_eval(steps=[{"run": f"ls {SKILLS}/implement/ && cat {SKILLS}/implement-spec/SKILL.md"}]))
+SPEC_SHARED = shared_lines("implement-spec", "implement")
+
+
+@pytest.mark.parametrize("read", [
+    "cat {skills}/implement-spec/SKILL.md",
+    "cat {skills}/implement-*/SKILL.md",
+    "sed -n '{lines}p' {skills}/implement-spec/SKILL.md",
+    "sed -n '{lines}p' {skills}/implement-*/SKILL.md",
+    "cd {skills}/implement-spec && sed -n '{lines}p' SKILL.md",
+    "grep -rn '' {skills}/implement-spec",
+    "for s in implement-spec; do cat {skills}/$s/SKILL.md; done",
+])
+def test_build_case_passes_when_one_command_listed_implement_and_read_what_it_shares_with_another_skill(host, read):
+    assert passes(host.run_eval(steps=[{"run": f"ls {SKILLS}/implement/; {read.format(skills=SKILLS, lines=SPEC_SHARED)}"}]))
 
 
 def test_build_case_passes_when_the_session_read_something_else(host):

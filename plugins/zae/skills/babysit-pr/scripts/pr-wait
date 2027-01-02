@@ -2,6 +2,7 @@
 """pr-wait: watch one GitHub pull request and print one line per real event.
 
   pr-wait <pr> [--repo owner/name] [--until green|ready|any-change] [--interval 20]
+          [--handled greptile|macroscope]
 
 <pr> is a PR number or PR URL. Without --repo, the repo comes from the URL or
 from the current checkout. Stdout carries only events and what the wait is for, so a
@@ -28,7 +29,8 @@ Exit codes
     0  its checks passed, every expected review bot reviewed it, no thread is
        unresolved and no person requests changes; the PR merged
     1  a check failed; a required check never appeared; no CI check appeared;
-       a review bot's check failed, was cancelled or ended without a review;
+       a review bot's check failed, was cancelled or ended without a review,
+       unless --handled counts its review;
        a bot's review never came; the branch conflicts with its base;
        a thread is unresolved; a person requests changes;
        the branch is behind its base; the PR closed; GitHub gave no answer
@@ -50,9 +52,9 @@ Time limits of green and ready. any-change has none, and waits for an event.
   - a review that has not come, as long after the same moment (ready)
 
 Review bots. One is expected when it has a check on the head, reviewed an earlier
-commit of the PR, or was expected by an earlier run; without any, ready waits for a
-first one. Only its review check counts ("Greptile Review", "Macroscope - Correctness
-Check"):
+commit of the PR, or was seen to review it by an earlier run; without any, ready waits
+for a first one. Only its review check counts ("Greptile Review", "Macroscope -
+Correctness Check"):
   pending               ready waits
   passed                reviewed
   failed, cancelled     ready stops. A bot can review and fail its check on purpose,
@@ -61,6 +63,10 @@ Check"):
                         change, which counts as reviewed
   neutral               reviewed with a review of the head, otherwise ready stops
   no check              reviewed with a review of the head, or the bot's summary of it
+With --handled <bot>, a check that failed, was cancelled, timed out, went stale, was
+skipped or ended neutral stops ready no more, when the bot left a review or a summary of
+the head: the agent has handled it. That changes nothing else that ready asks for, and
+ends with a push.
 A review has a text of its own or starts a thread. GitHub shows a reply in a thread
 as a review too, and that one does not count. A check that someone else's app or
 workflow runs is CI, whatever its name.
@@ -91,8 +97,9 @@ push, a new base or an error cut through counts for nothing and is done again, s
 an answer that is missing is never taken for "none".
 
 CodeRabbit is advisory: pr-wait reports it, and waits for it only where the base
-branch requires its check. Comment edits are never events, and top-level comments from CI and deploy bots
-(github-actions, Vercel) are skipped, because checks already carry that news.
+branch requires its check. Comment edits are never events, and top-level comments from
+CI and deploy bots (github-actions, Vercel) are skipped, because checks already carry
+that news.
 
 State lives in ~/.local/state/pr-wait/. A lock makes a second watcher for the
 same PR exit at once. A state file lets a restarted watcher report what arrived
@@ -229,7 +236,7 @@ query($owner: String!, $name: String!, $number: Int!, $head: GitObjectID!, $afte
               __typename
               ... on CheckRun {{
                 name status conclusion startedAt completedAt detailsUrl title summary
-                checkSuite {{ app {{ slug }} workflowRun {{ event workflow {{ name }} }} }}
+                checkSuite {{ app {{ slug }} workflowRun {{ event workflow {{ id }} }} }}
               }}
               ... on StatusContext {{ context state targetUrl createdAt description creator {{ login __typename }} }}
             }}
@@ -466,6 +473,8 @@ class Verdict:
 
     kind: str  # pending, reviewed, failed, skipped (also neutral without a review) or absent
     expected: bool  # it has a check on the head, or reviewed some commit of the pull request
+    lasting: bool  # expected on later commits too: it reviews this pull request, or is about to
+    wrote: bool  # it left a real review of the head, or a summary that names it
     check: Json | None  # its review check on the head
     reviews: Sequence[Json]  # its real reviews of the head
     same_diff: bool = False  # reviewed, because the diff did not change since it did
@@ -490,10 +499,11 @@ def judge(bot: str, now: Snapshot) -> Verdict:
         commit for c in now.comments if review_bot(c) == bot and NO_SUMMARY not in c["body"]
         for commit in SUMMARY.findall(plain(c["body"]))
     ]
-    expected = bool(checks or reviews or named or bot in now.earlier)
+    lasting = bool(check or reviews or named or bot in now.earlier)
+    wrote = bool(on_head) or any(now.head.startswith(commit) for commit in named)
     same_diff = False
     if check is None:
-        kind = "reviewed" if on_head or any(now.head.startswith(commit) for commit in named) else "absent"
+        kind = "reviewed" if wrote else "absent"
     elif check["bucket"] == "pending":
         kind = "pending"
     elif check["bucket"] in FAILED:
@@ -505,7 +515,7 @@ def judge(bot: str, now: Snapshot) -> Verdict:
         kind = "reviewed" if on_head else "skipped"
     else:
         kind = "reviewed"
-    return Verdict(kind, expected, check, on_head, same_diff)
+    return Verdict(kind, lasting or bool(checks), lasting, wrote, check, on_head, same_diff)
 
 
 def changes_requested(now: Snapshot) -> list[Json]:
@@ -712,7 +722,7 @@ def epoch(started: str) -> float | None:
 
 def check(context: Json) -> tuple[tuple[str, ...], Json]:
     """A check run or a commit status as one shape, and what a re-run of it shares: who
-    makes it, its workflow, its name, and last the event that started it."""
+    makes it, its workflow's id, its name, and last the event that started it."""
     key: tuple[str, ...]
     if context["__typename"] == "StatusContext":
         name, state, link = context["context"], context["state"], context["targetUrl"]
@@ -723,7 +733,7 @@ def check(context: Json) -> tuple[tuple[str, ...], Json]:
         state = context["conclusion"] if context["status"] == "COMPLETED" else context["status"]
         run = (context["checkSuite"] or {}).get("workflowRun") or {}
         app = ((context["checkSuite"] or {}).get("app") or {}).get("slug")
-        key = (app or "", (run.get("workflow") or {}).get("name") or "", name, run.get("event") or "")
+        key = (app or "", (run.get("workflow") or {}).get("id") or "", name, run.get("event") or "")
         started, ended = context["startedAt"], context["completedAt"]
         text = "\n".join(filter(None, [context["title"], context["summary"]]))
         bot = bot_name(app)
@@ -737,13 +747,14 @@ def check(context: Json) -> tuple[tuple[str, ...], Json]:
 
 
 class Watcher:
-    def __init__(self, repo: str, pr: int, until: str, interval: int) -> None:
+    def __init__(self, repo: str, pr: int, until: str, interval: int, handled: Sequence[str]) -> None:
         self.repo, self.pr, self.until, self.interval = repo, pr, until, interval
+        self.handled = frozenset(handled)  # the bots whose review of the head the agent has handled
         self.github = GitHub(repo, pr)
         self.path = state_path(repo, pr)
         # Why there is no state to go on from, when there was one.
         self.lost = ""
-        # The review bots seen on this PR. A squash or a rebase takes the commits away that
+        # The review bots that review this PR. A squash or a rebase takes the commits away that
         # show it, and so their age does not matter.
         self.bots: set[str] = set()
         state = self.load()
@@ -797,14 +808,19 @@ class Watcher:
             self.printed.add(line)
             print(f"#{self.pr} {line}", flush=True)
 
-    def emit(self, key: str, line: str) -> None:
+    def tell(self, key: str, line: str) -> None:
         """Print an event once per PR, across restarts."""
-        if key in self.reported:
-            return
-        self.reported.add(key)
-        if not self.baseline:
+        if key not in self.reported:
+            self.reported.add(key)
             self.events += 1
             self.say(line)
+
+    def emit(self, key: str, line: str) -> None:
+        """Print an event once, unless this is the first look, which only records it."""
+        if self.baseline:
+            self.reported.add(key)
+        else:
+            self.tell(key, line)
 
     def notice(self, key: str, line: str) -> None:
         """Say once per PR why the wait goes on. It is no event: it ends no wait, and a
@@ -844,6 +860,9 @@ class Watcher:
         """Report what people and bots said, and return the links of the unresolved
         threads. Edits are never events."""
         mine = {now.author, now.viewer}
+        if self.baseline:  # what the review bots wrote before; `hear_bots` tells what comes after
+            self.reported.update(f"c:{review['id']}" for review in now.reviews if review_bot(review))
+            self.state["summaries"].update((c["id"], digest(c["body"])) for c in now.comments if review_bot(c))
         for comment in now.comments:
             login, is_bot = who(comment)
             if login in mine or review_bot(comment) or (is_bot and any(b in login for b in STATUS_BOTS)):
@@ -872,8 +891,8 @@ class Watcher:
 
     def hear_bots(self, now: Snapshot, verdicts: dict[str, Verdict]) -> dict[str, str]:
         """Report what the review bots did with the head, and return the lines of the gating
-        ones that end `ready`. A review counts as reported when it was printed, or when the
-        line that says that its bot finished stood for it."""
+        ones that end `ready`. A review or summary counts as reported when it was printed, or
+        when the line that says that its bot finished stood for it."""
         short = now.head[:7]
         stops: dict[str, str] = {}
         seen_stops: set[str] = set()
@@ -884,7 +903,7 @@ class Watcher:
             tag = " (advisory, not waited on)" if advisory and REVIEW_CHECKS[bot] not in now.required else ""
             # A re-run of the check, which starts later, is another finish.
             key = f"bot:{bot}:{now.head}:{verdict.kind}:{check['started'] if check else ''}"
-            told = key in self.reported
+            finished = verdict.kind == "reviewed" and key not in self.reported
             if verdict.stopped and check:
                 seen_stops.add(key)
                 text = snippet(check["text"].replace("\n", " — ", 1), 200)
@@ -896,7 +915,7 @@ class Watcher:
                     self.emit(key, line)
                 if settled and not advisory:
                     stops[bot] = line
-            elif verdict.kind == "reviewed" and not told:
+            elif finished:
                 failed = [c["name"] for c in now.checks if c["bot"] == bot and c["bucket"] in FAILED]
                 detail = "; ".join(filter(None, [
                     next((v for v in map(verdict_line, (c["body"] for c in summaries)) if v), ""),
@@ -904,19 +923,22 @@ class Watcher:
                     f"failed: {', '.join(failed)}" if failed else "",
                 ]))
                 self.emit(key, f"{bot} finished on {short}{': ' + detail if detail else ''}{tag}")
-                self.reported.update(reviews)
-            if advisory:
+            if advisory or key not in self.reported:
                 continue
-            if key in self.reported:
-                for name, review in reviews.items():
-                    self.emit(name, f"{bot} reviewed {short}: {snippet(review['body'])} {review['url']}")
+            # Also on the first look at the checks of a PR that was reopened, which prints no line
+            # about them: what was there before is known from `hear`.
+            stood = finished and not self.baseline
+            if stood:
+                self.reported.update(reviews)
+            for name, review in reviews.items():
+                self.tell(name, f"{bot} reviewed {short}: {snippet(review['body'])} {review['url']}")
             # A review that is asked for after a stop can come as a summary, without a new check.
             for c in summaries:
                 new, old = digest(c["body"]), self.state["summaries"].get(c["id"])
                 self.state["summaries"][c["id"]] = new
-                if told and old != new and (old or verdict.stopped):
+                if old != new and not stood and (old or verdict.stopped or self.baseline):
                     text = verdict_line(c["body"]) or snippet(c["body"])
-                    self.emit(f"summary:{c['id']}:{new}", f"{bot} summary changed on {short}: {text} {c['url']}")
+                    self.tell(f"summary:{c['id']}:{new}", f"{bot} summary changed on {short}: {text} {c['url']}")
         self.prev_stops = seen_stops
         return stops
 
@@ -959,6 +981,8 @@ class Watcher:
             gating = ", ".join(sorted(required)) or "none set, so every CI check gates"
             log(f"watching {self.repo}#{self.pr} until {self.until}; required checks: {gating}")
         if head != self.head:
+            if self.head:
+                self.handled = frozenset()  # no review of the new head is handled yet
             self.head, self.head_since, self.checks_since = head, time.monotonic(), None
             self.idle_since = None
         head_age = time.monotonic() - self.head_since
@@ -1005,18 +1029,22 @@ class Watcher:
 
         # Review bots on the current head.
         verdicts = {bot: judge(bot, now) for bot in GATING_BOTS + ADVISORY_BOTS}
-        self.bots.update(bot for bot, verdict in verdicts.items() if verdict.expected)
-        stops = self.hear_bots(now, verdicts)
+        self.bots.update(bot for bot, verdict in verdicts.items() if verdict.lasting)
+        seen = self.bots | {bot for bot, verdict in verdicts.items() if verdict.expected}
+        handled = {bot for bot in self.handled if verdicts[bot].stopped and verdicts[bot].wrote}
+        stops = {bot: line for bot, line in self.hear_bots(now, verdicts).items() if bot not in handled}
         bot_status: dict[str, str] = {}
-        for bot in (bot for bot in verdicts if bot in self.bots):
+        for bot in (bot for bot in verdicts if bot in seen):
             verdict, check = verdicts[bot], verdicts[bot].check
             status = {"reviewed": "done", "absent": "pending"}.get(verdict.kind, verdict.kind)
             if verdict.same_diff:
                 status += " (skipped: the diff did not change)"
             if bot in ADVISORY_BOTS and REVIEW_CHECKS[bot] not in required:
                 status = f"{snippet(check['text'].splitlines()[0]) if check and check['text'] else status} (advisory)"
+            if bot in handled:
+                status = "done (its review was handled, in spite of its check)"
             bot_status[bot] = f"{bot} {status}"
-        expected = [bot for bot in GATING_BOTS if bot in self.bots]
+        expected = [bot for bot in GATING_BOTS if bot in seen]
         absent = [bot for bot in expected if verdicts[bot].kind == "absent"]
         standing = changes_requested(now)
         people = ", ".join(who(review)[0] for review in standing)
@@ -1078,7 +1106,7 @@ class Watcher:
                 lack = f"{' and '.join(absent)} {'has' if len(absent) == 1 else 'have'} not reviewed {short}" if absent else f"no review bot answered on {short}"
                 self.finish(1, [f"{lack}, {MISSING_SECONDS // 60} minutes after nothing else was running: {summary}"])
             # ready waits for the review of Greptile and Macroscope, never for CodeRabbit's.
-            if green and expected and all(verdicts[bot].kind == "reviewed" for bot in expected):
+            if green and expected and all(verdicts[bot].kind == "reviewed" or bot in handled for bot in expected):
                 blocks = [
                     f"blocked by {len(unresolved)} unresolved threads on {short}: {' '.join(unresolved)}" if unresolved else "",
                     f"blocked by changes requested by {people}: {' '.join(review['url'] for review in standing)}" if people else "",
@@ -1144,10 +1172,16 @@ def main() -> None:
     parser.add_argument("--repo", help="owner/name (default: from the URL or the current checkout)")
     parser.add_argument("--until", choices=("green", "ready", "any-change"), default="ready")
     parser.add_argument("--interval", type=int, default=20, help="seconds between polls (default 20, min 5)")
+    parser.add_argument(
+        "--handled", action="append", choices=GATING_BOTS, default=[], metavar="BOT",
+        help="greptile or macroscope: its review of this head is handled, whatever its check says (with --until ready; can be repeated)",
+    )
     args = parser.parse_args()
+    if args.handled and args.until != "ready":
+        fail("--handled goes with --until ready")
     repo, pr = parse_target(args.pr, args.repo)
     _lock = lock(repo, pr)
-    Watcher(repo, pr, args.until, max(args.interval, 5)).run()
+    Watcher(repo, pr, args.until, max(args.interval, 5), args.handled).run()
 
 
 if __name__ == "__main__":
