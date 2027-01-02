@@ -1,0 +1,25 @@
+{
+  "body": "## Destination\n\nOne command sends a long test run or build from a working tree to the ZeroAE CI runners, and returns its logs and exit code as if it had run locally. It works for the owner and their agents in private `zeroae` repos, and covers single commands, lists of items, presets, service containers, a build shared by every piece, and retry.\n\n## Notes\n\nExploration branch: `wayfinder/1`, draft pull request https://github.com/zeroae/gh-offload/pull/2\n\nOrigin: the owner's conversation of 2027-01-01, which asked: \"What other AWS services could we add to our runners to improve the experience? For example, I've seen cases where my jobs have to run tests that last a long time, and they tie up my machine. how would we make it easier to run those jobs out of workstation and into the cloud.\" (One sentence is left out because it names a private project.)\n\nCharted with 8 tickets.\n\n- **This repo is public. Never name or link a private project here**: not in issues, comments, commits, branches, docs, examples or quotes. Describe the case instead, such as \"a private repo's integration suite with a database service\". The runners' canary repo is private too: call it \"the canary repo\", without links to its runs.\n- **Only the owner decides:** the Destination; anything that gives jobs new access or secrets; anything that raises AWS spending limits; any change to the [ci-runner](https://github.com/zeroae/ci-runner) stack.\n- **Prototypes** may push `offload/<id>` branches to the canary repo and then to one private project, and start runners there. They never touch a default branch. All trials of this map together may cost at most $5.\n- **Settled at charting,** reopened only if a trial shows that one fails:\n  1. a `gh` extension written in Go\n  2. presets in YAML, in each repo's `.github/offload.yml`, with GitHub's own key names\n  3. one temporary branch for each run, `offload/<id>`, that carries a generated workflow ([ADR-0001-001](https://github.com/zeroae/gh-offload/blob/wayfinder/1/docs/adr/0001-001-offload-branch-carries-its-workflow.md))\n  4. the command waits for the result by default, and `--detach` returns at once\n- **What proves the Destination:** three real runs of private projects. An integration suite split into groups, with a database service and one shared build; a full mutation run that takes over 8 hours on a workstation today; and a suite that starts its own containers with Docker.\n- **Limits of the runners** to design within: a machine is stopped 2 hours after launch, a matrix holds at most 256 jobs, and the vCPU budgets are shared with every pull request. The labels and the artifact store are in ci-runner's README.\n- Skills: `zae:grilling`, `zae:domain-modeling`, `zae:prototype`, `zae:research`.\n\n## Decisions so far\n\n<!-- the index: one line per closed ticket -->\n\n- [What GitHub allows for retries, logs and finding a run](https://github.com/zeroae/gh-offload/issues/3): failed jobs can be re-run for 30 days, but only a kept branch is sure to keep the commit; logs can be read when a step ends, or in blocks of 2 MB while it runs; find the run by commit, event and workflow path; the rate limit allows following 256 jobs, but not with `gh run watch`\n- [Does the basic path work from push to exit code?](https://github.com/zeroae/gh-offload/issues/4): yes, in all four forms, with the user's tree untouched and the right exit code; first line after about 35 s on Fargate Spot, 52 s with a service, 92 s on EC2 Spot; a retry works after the branch is deleted, but not while a piece still runs; script on `prototype/4-basic-path`\n- [What may a snapshot contain?](https://github.com/zeroae/gh-offload/issues/5): tracked and untracked files, never ignored ones, on top of the newest commit GitHub has; the public submodules that are checked out come along; it refuses likely secrets, files over 10 MB, LFS content that GitHub doesn't have yet (no flag changes that, see the LFS ticket below), unresolved conflicts and submodules it can't reproduce, and never asks\n\n## Not yet specified\n\nNothing now.\n\n## Out of scope\n\n- **Runs against real AWS,** container images as the environment, and a vCPU budget for offloads alone: each needs the owner's word on access or on the ci-runner stack.\n- **Starting a repo's existing workflow** with `--workflow`, and **running a preset locally:** the owner left both out on 2027-01-01. The Destination names neither, and no proving run needs them. Until then, copy the workflow's steps into a preset, or run the preset's command by hand.\n- **Other organizations and public repos:** the runners serve only private repos of `zeroae`.\n\n",
+  "comments": [],
+  "labels": [
+    {
+      "name": "wayfinder:map"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 1,
+  "state": "OPEN",
+  "title": "Offload long runs to the CI runners",
+  "url": "https://github.com/zeroae/gh-offload/issues/1",
+  "id": 900001,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}
