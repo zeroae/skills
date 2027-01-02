@@ -13,11 +13,34 @@ Never write your own polling or `sleep` loop. Use one watcher per PR:
   `watch_pull_request` and end your turn. Call `unwatch_pull_request` before
   handing off, blocking, or asking the user a question.
 - **Outside T3 Code:** Run `scripts/pr-wait <pr> [--repo owner/name] [--until ready|green|any-change]`
-  from this skill's directory (exit 0 = ready/merged, 1 = needs action, 2 = bad
-  input or a fault of the setup, which the line names: it says nothing about the
-  PR, so fix it and start again). Pass `--until green` unless Greptile or
+  from this skill's directory. Pass `--until green` unless Greptile or
   Macroscope reviews this repo's pull requests: the default, `ready`, waits for
   one of them.
+
+What `pr-wait`'s exit code means depends on what you wait for. Its last line
+says which of these it was:
+
+| Exit code | `--until green` | `--until ready` | `--until any-change` |
+|---|---|---|---|
+| 0 | its checks passed; the PR merged | its checks passed, a review bot reviewed it and no thread is unresolved; the PR merged | an event came, which is no sign that the PR can merge; the PR merged |
+| 1 | a check failed; a required check never appeared; no CI check appeared; the branch conflicts with its base; the PR closed; GitHub gave no answer | a check failed; a required check never appeared; no CI check appeared; the branch conflicts with its base; a thread is unresolved; the branch is behind its base; the PR closed; GitHub gave no answer | the PR closed; GitHub gave no answer |
+| 2 | a fault of the setup, which says nothing about the PR | a fault of the setup, which says nothing about the PR | a fault of the setup, which says nothing about the PR |
+
+After exit code 2, fix what the line names and start again.
+
+Some of its lines need you:
+
+- `required check never appeared` (the base branch requires it, and nothing else
+  ran for 15 minutes): compare the name with the jobs in the workflows, and the
+  workflow's path filter with the PR's files. Fix it in this PR when the PR
+  caused it. Otherwise leave the PR unmerged and tell the user the check, the
+  cause, and what they can do.
+- `still running ... after 30 minutes`: open the link. Keep waiting for a slow
+  check; tell the user about a stuck one.
+- `older events are not replayed`: read the PR's comments, reviews and threads
+  yourself, once.
+- `could not be compared`: run `git fetch`, and compare the files that the base's
+  new commits touch with this PR's.
 
 `pr-wait` stops with `no CI checks on <sha>` when 60 seconds pass without one.
 Find out whether CI runs for this PR: the triggers and filters of the

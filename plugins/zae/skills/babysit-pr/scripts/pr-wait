@@ -4,7 +4,7 @@
   pr-wait <pr> [--repo owner/name] [--until green|ready|any-change] [--interval 20]
 
 <pr> is a PR number or PR URL. Without --repo, the repo comes from the URL or
-from the current checkout. Stdout carries only events, one line each, so a
+from the current checkout. Stdout carries only events and what the wait is for, so a
 monitor (Claude Code's Monitor tool) wakes the agent once per real event.
 Progress and errors that do not end the run go to stderr.
 
@@ -13,30 +13,56 @@ Progress and errors that do not end the run go to stderr.
               the branch can merge. When the base branch requires no check, every
               CI check passed, and the first check on the head started 90 seconds
               ago or more, because CI can register after a quick label check
-  ready      green, Greptile or Macroscope reviewed the current head, and no
+  ready       green, Greptile or Macroscope reviewed the current head, and no
               review thread is unresolved (default)
   any-change  stop after the first poll that prints an event
 
 Exit codes
-  0  the --until condition is met, or the PR merged
-  1  the condition cannot be met without action: a required check failed, the
-     branch conflicts with its base, the PR closed, `ready` is blocked by
-     unresolved threads or a BEHIND branch, no CI check appeared within 60
-     seconds of this run first seeing the head (and the base branch requires
-     none), GitHub stayed unreachable, or GitHub refused an answer
-  2  nothing is known about the PR: bad arguments, unknown PR, gh cannot be run,
-     the home folder cannot be written, or another pr-wait already watches this PR
+  --until green
+    0  its checks passed; the PR merged
+    1  a check failed; a required check never appeared; no CI check appeared;
+       the branch conflicts with its base; the PR closed; GitHub gave no answer
+    2  a fault of the setup, which says nothing about the PR
+  --until ready
+    0  its checks passed, a review bot reviewed it and no thread is unresolved;
+       the PR merged
+    1  a check failed; a required check never appeared; no CI check appeared;
+       the branch conflicts with its base; a thread is unresolved;
+       the branch is behind its base; the PR closed; GitHub gave no answer
+    2  a fault of the setup, which says nothing about the PR
+  --until any-change
+    0  an event came, which is no sign that the PR can merge; the PR merged
+    1  the PR closed; GitHub gave no answer
+    2  a fault of the setup, which says nothing about the PR
+
+The last line says which one it was. A fault of the setup is a bad argument, an
+unknown PR, a gh that cannot be run, a home folder that cannot be written, or
+another pr-wait that already watches this PR.
+
+Time limits of green and ready. any-change has none, and waits for an event.
+  - no CI check 60 seconds after this run first saw the head, when the base branch
+    requires none
+  - a required check that has not appeared, 15 minutes after this run last saw
+    another check running
 
 Events
   - a required check failed (name and link)
-  - all checks finished on the head (one summary line)
+  - all checks finished on the head (one summary line), again after a re-run
   - a new comment, review, thread, or thread reply from someone other than the
     PR author or the gh user
   - Greptile, Macroscope, or CodeRabbit finished on the head, or a Greptile or
     Macroscope summary changed after that
-  - the base branch moved and the new commits touch files in this PR
+  - the base branch moved and the new commits touch files in this PR, or GitHub
+    could not compare them
   - merge state became BEHIND or DIRTY
   - the PR merged or closed
+
+Lines that end no wait
+  - a check is still running after 30 minutes (once for each run of it)
+  - GitHub has not worked out for 30 minutes whether the branch can merge
+  - a required check has not appeared for 15 minutes (any-change)
+  - older events are not replayed, because the last run was more than 6 hours ago
+    or its saved state cannot be used
 
 Each poll reads every page of every list, all for one head commit. A poll that a
 push, a new base or an error cut through counts for nothing and is done again, so
@@ -48,8 +74,8 @@ edits are never events, and top-level comments from CI and deploy bots
 
 State lives in ~/.local/state/pr-wait/. A lock makes a second watcher for the
 same PR exit at once. A state file lets a restarted watcher report what arrived
-while no watcher ran. The first run for a PR records what already exists and
-reports only what comes after.
+while no watcher ran, for up to 6 hours. The first run for a PR records what
+already exists and reports only what comes after.
 """
 
 from __future__ import annotations
@@ -75,9 +101,13 @@ GATING_BOTS = ("greptile", "macroscope")
 ADVISORY_BOTS = ("coderabbit",)
 # CI and deploy bots report through checks. Their PR comments are status reports.
 STATUS_BOTS = ("github-actions", "vercel", "netlify", "railway", "cloudflare")
-# A state file older than this describes an old session. Start a fresh baseline
-# instead of replaying hours of comments as new events.
+# A state older than this describes an old session. Start a fresh baseline, and say
+# so, instead of replaying hours of comments as new events.
 STALE_STATE_SECONDS = 6 * 3600
+# What the state file holds, by version. Count up when the meaning of a key changes:
+# a state of another version starts afresh.
+STATE_VERSION = 2
+STATE_SHAPE = {"saved": (int, float), "reported": list, "summaries": dict, "base_oid": (str, type(None)), "merge_state": (str, type(None))}
 MAX_FAILED_POLLS = 10
 # A head with no CI check after this long gets none: GitHub registers the first
 # one within seconds of a push.
@@ -86,6 +116,11 @@ NO_CHECKS_SECONDS = 60
 # register more than a minute after a quick label check. So all checks that exist
 # count as all there will be only this long after the first one started.
 REGISTER_SECONDS = 90
+# A required check that is not there this long after everything else finished will not
+# come by itself: its name changed, or a path filter left its workflow out.
+MISSING_SECONDS = 15 * 60
+# What is still going on after this long gets one line, and is still waited for.
+SLOW_SECONDS = 30 * 60
 # How gh reports that the network failed, when GitHub gave no HTTP status: its own
 # words for a host that does not resolve, Go's for a request without an answer, and
 # those for an answer that broke off.
@@ -96,6 +131,9 @@ NETWORK = re.compile(
     r"temporar|Something went wrong",
     re.IGNORECASE,
 )
+# GitHub lists no more files than these for a comparison and for a pull request, and
+# says nothing when there are more.
+COMPARED_FILES, PR_FILES = 300, 3000
 # What GitHub answers for the rules of a private repo whose plan has no rulesets.
 NO_RULES = "Upgrade to GitHub Pro or make this repository public"
 FAILED = ("fail", "cancel")
@@ -155,7 +193,7 @@ query($owner: String!, $name: String!, $number: Int!, $head: GitObjectID!, $afte
             nodes {{
               __typename
               ... on CheckRun {{
-                name status conclusion startedAt detailsUrl
+                name status conclusion startedAt completedAt detailsUrl
                 checkSuite {{ workflowRun {{ event workflow {{ name }} }} }}
               }}
               ... on StatusContext {{ context state targetUrl createdAt description }}
@@ -343,7 +381,7 @@ class Snapshot:
     """What GitHub held in one poll. Checks, merge state, threads and the rest all
     belong to the commit `head`."""
 
-    state: str  # OPEN, MERGED or CLOSED. Everything after `base_oid` is read for OPEN only.
+    state: str  # OPEN, MERGED or CLOSED. Everything after `threads` is read for OPEN only.
     url: str
     head: str
     base: str
@@ -359,6 +397,7 @@ class Snapshot:
     merge_state: str = "UNKNOWN"  # UNKNOWN until GitHub has worked out whether it can merge
     behind: int | None = None  # commits that the base is ahead; None when GitHub cannot compare
     base_overlap: Sequence[str] = ()  # files of this PR that the base touched since `base_before`
+    base_unknown: str = ""  # why `base_overlap` can lack some
 
 
 class GitHub:
@@ -377,21 +416,21 @@ class GitHub:
         pr, lists = self.pull_request()
         head, base = pr["headRefOid"], pr["baseRefName"]
         base_oid = ((pr.get("baseRef") or {}).get("target") or {}).get("oid")
-        seen = (pr["state"], pr["url"], head, base, base_oid, pr["viewer"], who(pr)[0])
+        seen = (
+            pr["state"], pr["url"], head, base, base_oid, pr["viewer"], who(pr)[0],
+            lists["comments"], lists["reviews"], lists["reviewThreads"],
+        )
         if pr["state"] != "OPEN":
             return Snapshot(*seen)
         if base not in self.required:
             self.required[base] = self.required_checks(base)
-        overlap: list[str] = []
+        overlap: tuple[list[str], str] = [], ""
         if base_before and base_oid and base_before != base_oid:
             overlap = self.base_overlap(base_before, base_oid)
         behind = self.count_behind(base_oid, head) if base_oid else None
         # Last, because these queries also tell whether the pull request is still the same.
         checks, started, merge_state = self.checks(pr)
-        return Snapshot(
-            *seen, lists["comments"], lists["reviews"], lists["reviewThreads"],
-            self.required[base], checks, started, merge_state, behind, overlap,
-        )
+        return Snapshot(*seen, self.required[base], checks, started, merge_state, behind, *overlap)
 
     def query(self, text: str, **variables: str | int | None) -> Json:
         args = ["api", "graphql", "-f", f"query={text}"]
@@ -466,7 +505,7 @@ class GitHub:
         """The checks on the head commit, one for each name, when the first of them
         started, and the merge state."""
         starts: list[float] = []
-        runs: dict[tuple[str, ...], Json] = {}
+        found: list[tuple[tuple[str, ...], Json]] = []
         after: str | None = None
         while True:
             repository = self.about_pr(CHECKS_QUERY, pr, head=pr["headRefOid"], after=after)["repository"]
@@ -474,15 +513,27 @@ class GitHub:
                 raise GhError(f"GitHub's answer does not hold the commit {pr['headRefOid']}", True)
             contexts = (repository["object"]["statusCheckRollup"] or {}).get("contexts")
             for context in contexts["nodes"] if contexts else []:
-                key, run = check(context)
-                if run["started"][:1].isdigit():
-                    starts.append(calendar.timegm(time.strptime(run["started"], "%Y-%m-%dT%H:%M:%SZ")))
-                # A re-run leaves the earlier run in the list: the later start counts.
-                if key not in runs or run["started"] >= runs[key]["started"]:
-                    runs[key] = run
+                found.append(check(context))
+                run = found[-1][1]
+                if (start := epoch(run["started"])) is not None:
+                    starts.append(start)
             if not contexts or not contexts["pageInfo"]["hasNextPage"]:
                 break
             after = contexts["pageInfo"]["endCursor"]
+        runs: dict[tuple[str, ...], Json] = {}
+        for key, run in found:
+            # A run that was cancelled for another one of its name gives way to that one,
+            # which starts or ends after it. Either one alone does not tell: a run cancelled
+            # before it starts can get a late start, and one that is slow to stop a late end.
+            if run["bucket"] == "cancel" and any(
+                other["name"] == run["name"] and other["bucket"] != "cancel"
+                and (other["bucket"] == "pending" or other["ended"] > run["ended"] or other["started"] > run["started"])
+                for _, other in found
+            ):
+                continue
+            # A re-run leaves the earlier run in the list: the later start counts.
+            if key not in runs or run["started"] >= runs[key]["started"]:
+                runs[key] = run
         names: dict[str, Json] = {}
         for run in runs.values():
             current = names.get(run["name"])
@@ -492,17 +543,20 @@ class GitHub:
         merge_state = "UNKNOWN" if pr["mergeable"] == "UNKNOWN" else pr["mergeStateStatus"]
         return list(names.values()), min(starts, default=None), merge_state
 
-    def base_overlap(self, old: str, new: str) -> list[str]:
-        """Files this PR touches that the new base commits also touch."""
+    def base_overlap(self, old: str, new: str) -> tuple[list[str], str]:
+        """Files this PR touches that the new base commits also touch, and why there can
+        be more of them. A renamed file counts under both its names."""
+        names = ".filename, (.previous_filename // empty)"
         try:
-            mine = gh_lines(["pr", "diff", str(self.pr), "-R", self.repo, "--name-only"])
-            moved = gh_lines(["api", f"repos/{self.repo}/compare/{old}...{new}", "--jq", ".files[].filename"])
+            pages = gh_json(["api", "--paginate", f"repos/{self.repo}/pulls/{self.pr}/files?per_page=100", "--jq", f"[.[] | [{names}]]"])
+            moved = gh_json(["api", f"repos/{self.repo}/compare/{old}...{new}", "--jq", f"[.files[]? | [{names}]]"])[0]
         except GhError as error:
             if error.transient:
                 raise
-            log(f"could not compare base commits: {error}")
-            return []
-        return sorted(set(mine).intersection(moved))
+            return [], str(error)
+        mine = [file for page in pages for file in page]
+        cut = len(moved) >= COMPARED_FILES or len(mine) >= PR_FILES
+        return sorted({n for f in mine for n in f} & {n for f in moved for n in f}), "GitHub does not list all files of so large a change" if cut else ""
 
     def count_behind(self, base_oid: str, head: str) -> int | None:
         if (base_oid, head) not in self.behind:
@@ -517,22 +571,29 @@ class GitHub:
         return self.behind[base_oid, head]
 
 
+def epoch(started: str) -> float | None:
+    """The time of a check's start, when it has one."""
+    return calendar.timegm(time.strptime(started, "%Y-%m-%dT%H:%M:%SZ")) if started[:1].isdigit() else None
+
+
 def check(context: Json) -> tuple[tuple[str, ...], Json]:
     """A check run or a commit status as one shape, and what a re-run of it shares."""
     key: tuple[str, ...]
     if context["__typename"] == "StatusContext":
         name, state, link = context["context"], context["state"], context["targetUrl"]
-        key, started, description = (name,), context["createdAt"], context["description"]
+        key, started, ended, description = (name,), context["createdAt"], context["createdAt"], context["description"]
     else:
         name, link = context["name"], context["detailsUrl"]
         state = context["conclusion"] if context["status"] == "COMPLETED" else context["status"]
         run = (context["checkSuite"] or {}).get("workflowRun") or {}
         key = (name, (run.get("workflow") or {}).get("name") or "", run.get("event") or "")
-        started, description = context["startedAt"], ""
+        started, ended, description = context["startedAt"], context["completedAt"], ""
     bucket = BUCKETS.get(state, "pending")
     # A queued run has no start yet, and is later than every run that has one.
     started = started or ("queued" if bucket == "pending" else "")
-    return key, {"name": name, "bucket": bucket, "link": link or "", "description": description or "", "started": started}
+    return key, {
+        "name": name, "bucket": bucket, "link": link or "", "description": description or "", "started": started, "ended": ended or "",
+    }
 
 
 class Watcher:
@@ -540,6 +601,8 @@ class Watcher:
         self.repo, self.pr, self.until, self.interval = repo, pr, until, interval
         self.github = GitHub(repo, pr)
         self.path = state_path(repo, pr)
+        # Why there is no state to go on from, when there was one.
+        self.lost = ""
         state = self.load()
         # First run for this PR: record what exists and report nothing.
         self.baseline = state is None
@@ -552,17 +615,30 @@ class Watcher:
         self.head: str | None = None
         self.head_since = 0.0
         self.checks_since: float | None = None  # when this run first saw a check on the head
+        self.idle_since: float | None = None  # since when this run has seen no check running on it
+        self.pending_since: dict[str, float] = {}  # when this run first saw what still goes on
 
     def load(self) -> Json | None:
         try:
-            if time.time() - self.path.stat().st_mtime > STALE_STATE_SECONDS:
-                return None
-            return json.loads(self.path.read_text())
-        except (OSError, ValueError):
+            state = json.loads(self.path.read_text())
+        except FileNotFoundError:
             return None
+        except (OSError, ValueError):
+            state = None
+        if (
+            not isinstance(state, dict) or state.get("version") != STATE_VERSION
+            or not all(isinstance(state.get(key), kind) for key, kind in STATE_SHAPE.items())
+        ):
+            self.lost = "the saved state is broken, or another version of pr-wait wrote it"
+            return None
+        age = time.time() - state["saved"]
+        if age > STALE_STATE_SECONDS:
+            self.lost = f"the last look was {age / 3600:.0f} hours ago"
+            return None
+        return state
 
     def save(self) -> None:
-        self.state["reported"] = sorted(self.reported)
+        self.state.update(version=STATE_VERSION, saved=time.time(), reported=sorted(self.reported))
         tmp = self.path.with_suffix(".tmp")
         try:
             tmp.write_text(json.dumps(self.state))
@@ -571,6 +647,7 @@ class Watcher:
             cannot_write(self.path, error)
 
     def say(self, line: str) -> None:
+        """Print a line, once in a poll: the event that ends the wait is also its reason."""
         if line not in self.printed:
             self.printed.add(line)
             print(f"#{self.pr} {line}", flush=True)
@@ -583,6 +660,23 @@ class Watcher:
         if not self.baseline:
             self.events += 1
             self.say(line)
+
+    def notice(self, key: str, line: str) -> None:
+        """Say once per PR why the wait goes on. It is no event: it ends no wait, and a
+        first run says it too."""
+        if key not in self.reported:
+            self.reported.add(key)
+            self.say(line)
+
+    def slow(self, pending: dict[str, float | None]) -> set[str]:
+        """Which of these have gone on for SLOW_SECONDS. Each comes with its start, when
+        GitHub gives one; the time since this run first saw it counts as well."""
+        now = time.monotonic()
+        self.pending_since = {key: self.pending_since.get(key, now) for key in pending}
+        return {
+            key for key, start in pending.items()
+            if max(time.time() - start if start else 0, now - self.pending_since[key]) >= SLOW_SECONDS
+        }
 
     def finish(self, code: int, lines: Sequence[str] = ()) -> NoReturn:
         self.save()
@@ -601,70 +695,18 @@ class Watcher:
     def poll(self) -> None:
         self.decide(self.github.read(None if self.baseline else self.state["base_oid"]))
 
-    def decide(self, now: Snapshot) -> None:
-        """Report what is new in the snapshot, and stop when the wait is over."""
-        if now.state == "MERGED":
-            self.finish(0, [f"merged: {now.url}"])
-        if now.state == "CLOSED":
-            self.finish(1, [f"closed without merging: {now.url}"])
-
-        base, base_oid, head, required = now.base, now.base_oid, now.head, now.required
-        if base != self.base:
-            self.base = base
-            gating = ", ".join(sorted(required)) or "none set, so every CI check gates"
-            log(f"watching {self.repo}#{self.pr} until {self.until}; required checks: {gating}")
-        if head != self.head:
-            self.head, self.head_since, self.checks_since = head, time.monotonic(), None
-        head_age = time.monotonic() - self.head_since
-        checks = {c["name"]: c for c in now.checks}
-        if checks and self.checks_since is None:
-            self.checks_since = time.monotonic()
-        short = head[:7]
+    def hear(self, now: Snapshot) -> list[str]:
+        """Report what people and bots said, and return the links of the unresolved
+        threads. Edits are never events."""
         mine = {now.author, now.viewer}
-        comments, reviews = now.comments, now.reviews
-        self.events = 0
-
-        # Required checks. With no required checks configured, every CI check
-        # gates except the review bots' own checks.
-        gate = required or {name for name in checks if not bot_name(name)}
-        label = "required check" if required else "check"
-
-        def bucket(name: str) -> str:
-            return checks[name]["bucket"] if name in checks else "pending"
-
-        fail_lines: list[str] = []
-        for name in sorted(gate):
-            if bucket(name) in FAILED:
-                link = checks[name]["link"]
-                fail_lines.append(f"{label} failed: {name} {link}")
-                self.emit(f"fail:{head}:{name}:{link}", fail_lines[-1])
-        watched = {name: c for name, c in checks.items() if bot_name(name) not in ADVISORY_BOTS}
-        gate_done = bool(gate) and all(bucket(n) != "pending" for n in gate)
-        # The time since this run saw the first check counts as well, for a check
-        # without a start and for a clock that runs behind GitHub's.
-        checks_age = max(
-            time.time() - now.checks_started if now.checks_started else 0,
-            time.monotonic() - self.checks_since if self.checks_since is not None else 0,
-        )
-        registered = bool(required) or checks_age >= REGISTER_SECONDS
-        all_done = gate_done and registered and all(c["bucket"] != "pending" for c in watched.values())
-        # Checks appear a few seconds after a push. Two identical polls of one head in
-        # a row guard against calling a half-registered set of checks finished.
-        buckets = (head, sorted((name, c["bucket"]) for name, c in watched.items()))
-        stable = buckets == self.prev_checks
-        self.prev_checks = buckets
-        merge_state = now.merge_state
-        green = gate_done and registered and stable and not fail_lines and merge_state != "UNKNOWN"
-
-        # People and bots talking. Edits are never events.
-        for comment in comments:
+        for comment in now.comments:
             login, is_bot = who(comment)
             if login in mine or bot_name(login) or (is_bot and any(b in login for b in STATUS_BOTS)):
                 continue
             self.emit(f"c:{comment['id']}", f"comment from {login}: {snippet(comment['body'])} {comment['url']}")
-        for review in reviews:
+        for review in now.reviews:
             login, is_bot = who(review)
-            if login in mine or is_bot:
+            if login in mine or (is_bot and bot_name(login)):
                 continue
             if review["state"] in ("APPROVED", "CHANGES_REQUESTED") or review["body"].strip():
                 state = review["state"].lower().replace("_", " ")
@@ -681,6 +723,77 @@ class Watcher:
                     continue
                 kind = "new thread" if index == 0 else "thread reply"
                 self.emit(f"c:{comment['id']}", f"{kind} from {login} on {where}: {snippet(comment['body'])} {comment['url']}")
+        return unresolved
+
+    def decide(self, now: Snapshot) -> None:
+        """Report what is new in the snapshot, and stop when the wait is over."""
+        self.events = 0
+        self.printed.clear()
+        if self.lost:
+            self.say(f"older events are not replayed: {self.lost}. Read the comments, reviews and checks on {now.url}")
+            self.lost = ""
+        unresolved = self.hear(now)
+        if now.state == "MERGED":
+            self.finish(0, [f"merged: {now.url}"])
+        if now.state == "CLOSED":
+            if self.baseline:
+                self.state["base_oid"] = now.base_oid
+            self.finish(1, [f"closed without merging: {now.url}"])
+
+        base, base_oid, head, required = now.base, now.base_oid, now.head, now.required
+        if base != self.base:
+            self.base = base
+            gating = ", ".join(sorted(required)) or "none set, so every CI check gates"
+            log(f"watching {self.repo}#{self.pr} until {self.until}; required checks: {gating}")
+        if head != self.head:
+            self.head, self.head_since, self.checks_since = head, time.monotonic(), None
+            self.idle_since = None
+        head_age = time.monotonic() - self.head_since
+        checks = {c["name"]: c for c in now.checks}
+        if checks and self.checks_since is None:
+            self.checks_since = time.monotonic()
+        short = head[:7]
+        comments, reviews = now.comments, now.reviews
+
+        # Required checks. With no required checks configured, every CI check
+        # gates except the review bots' own checks.
+        gate = required or {name for name in checks if not bot_name(name)}
+        label = "required check" if required else "check"
+
+        def bucket(name: str) -> str:
+            return checks[name]["bucket"] if name in checks else "pending"
+
+        fail_lines: list[str] = []
+        for name in sorted(gate):
+            if bucket(name) in FAILED:
+                link = checks[name]["link"]
+                fail_lines.append(f"{label} failed: {name} {link}")
+                self.emit(f"fail:{head}:{name}:{link}:{checks[name]['started']}", fail_lines[-1])
+        watched = {name: c for name, c in checks.items() if bot_name(name) not in ADVISORY_BOTS}
+        running = [c for c in watched.values() if c["bucket"] == "pending"]
+        if running:
+            self.idle_since = None
+        elif self.idle_since is None:
+            self.idle_since = time.monotonic()
+        never = ", ".join(sorted(required.difference(checks)))
+        if self.idle_since is None or time.monotonic() - self.idle_since < MISSING_SECONDS:
+            never = ""
+        gate_done = bool(gate) and all(bucket(n) != "pending" for n in gate)
+        # The time since this run saw the first check counts as well, for a check
+        # without a start and for a clock that runs behind GitHub's.
+        checks_age = max(
+            time.time() - now.checks_started if now.checks_started else 0,
+            time.monotonic() - self.checks_since if self.checks_since is not None else 0,
+        )
+        registered = bool(required) or checks_age >= REGISTER_SECONDS
+        all_done = gate_done and registered and all(c["bucket"] != "pending" for c in watched.values())
+        # Checks appear a few seconds after a push. Two identical polls of one head in
+        # a row guard against calling a half-registered set of checks finished.
+        buckets = (head, sorted((name, c["bucket"]) for name, c in watched.items()))
+        stable = buckets == self.prev_checks
+        self.prev_checks = buckets
+        merge_state = now.merge_state
+        green = gate_done and registered and stable and not fail_lines and merge_state != "UNKNOWN"
 
         # Review bots on the current head. A bot with checks is done when they
         # finish. Otherwise it is done once it reviews the head commit or its
@@ -730,6 +843,11 @@ class Watcher:
                 f"base:{base_oid}",
                 f"{base} moved to {str(base_oid)[:7]} and touches files in this PR: {', '.join(touched[:5])}{more}",
             )
+        elif now.base_unknown:
+            self.emit(
+                f"base:{base_oid}",
+                f"{base} moved to {str(base_oid)[:7]}, and whether it touches files in this PR could not be compared: {now.base_unknown}",
+            )
         if base_oid:
             self.state["base_oid"] = base_oid
         dirty_line = f"merge state is DIRTY: the branch conflicts with {base}, update it from origin/{base}"
@@ -740,7 +858,8 @@ class Watcher:
                 self.emit(f"merge:{merge_state}:{head}:{base_oid}", line)
             self.state["merge_state"] = merge_state
 
-        # One summary line per head once all checks finish.
+        # One summary line each time all checks finish. A re-run is another finish, and
+        # so is a check that came later; a skipped one, which did not run, is not.
         counts: dict[str, int] = {}
         for c in watched.values():
             counts[c["bucket"]] = counts.get(c["bucket"], 0) + 1
@@ -757,7 +876,8 @@ class Watcher:
             f"merge state {merge_state}",
         ]
         summary = "; ".join(p for p in parts if p)
-        checks_key = f"checks:{head}"
+        finished = sorted((c["name"], c["bucket"], c["link"], c["started"]) for c in watched.values() if c["bucket"] != "skipping")
+        checks_key = f"checks:{head}:{hashlib.sha1(json.dumps(finished).encode()).hexdigest()[:12]}"
         distance = f"; {now.behind} commit{'' if now.behind == 1 else 's'} behind {base}"
         if now.behind is None:
             distance = f"; GitHub could not compare it with {base}"
@@ -771,6 +891,11 @@ class Watcher:
                 self.finish(1, fail_lines)
             if not gate and head_age >= NO_CHECKS_SECONDS:
                 self.finish(1, [f"no CI checks on {short} after {NO_CHECKS_SECONDS} seconds: {summary}"])
+            if never:
+                self.finish(1, [
+                    f"required check never appeared on {short}: {never}, "
+                    f"{MISSING_SECONDS // 60} minutes after nothing else was running: {summary}"
+                ])
             if green and self.until == "green":
                 self.reported.add(checks_key)
                 self.finish(0, [f"green on {short}: {summary}{distance}"])
@@ -786,6 +911,22 @@ class Watcher:
             self.emit(checks_key, f"checks finished on {short}: {summary}")
         if self.until == "any-change" and self.events:
             self.finish(0)
+
+        # The wait goes on. Say why, once, when it takes long.
+        if never:
+            self.notice(f"never:{head}:{never}", f"required check has not appeared on {short}: {never}; still waiting for an event")
+        unknown = f"unknown:{head}:{base_oid}"
+        pending = {f"slow:{head}:{c['name']}:{c['link']}": c for c in running}
+        slow = self.slow({key: epoch(c["started"]) for key, c in pending.items()} | ({unknown: None} if merge_state == "UNKNOWN" else {}))
+        minutes = SLOW_SECONDS // 60
+        if named := [key for key in pending if key in slow and key not in self.reported]:
+            self.reported.update(named)
+            what = ", ".join(
+                f"{c['name']}{' (queued)' if c['started'] == 'queued' else ''} {c['link']}" for c in map(pending.__getitem__, named)
+            )
+            self.say(f"still running on {short} after {minutes} minutes: {what}; still waiting")
+        if unknown in slow:
+            self.notice(unknown, f"GitHub has not worked out whether {short} can merge after {minutes} minutes; still waiting")
 
     def run(self) -> NoReturn:
         failures = 0
@@ -812,7 +953,7 @@ class Watcher:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="pr-wait", description="Watch a GitHub PR and print one line per real event.")
+    parser = argparse.ArgumentParser(prog="pr-wait", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("pr", nargs="?", help="PR number or URL")
     parser.add_argument("--repo", help="owner/name (default: from the URL or the current checkout)")
     parser.add_argument("--until", choices=("green", "ready", "any-change"), default="ready")
