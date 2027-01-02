@@ -48,7 +48,7 @@ time.monotonic = lambda: real["monotonic"]() + slept()
 
 # A gh in front of the stand-in, for what goes wrong on the way to GitHub. Each rule in
 # rules.json applies to the calls whose arguments hold every text of "calls", from "since"
-# seconds on and "times" times at most. It answers with "stderr" and "exit", or, with
+# seconds on and "times" times at most. It answers with "stdout", "stderr" and "exit", or, with
 # "then", passes the call on and runs that command right after GitHub has answered it.
 ROAD = """#!/usr/bin/env python3
 import json, os, subprocess, sys
@@ -67,6 +67,7 @@ for number, rule in enumerate(json.loads((here / "rules.json").read_text())):
         done = subprocess.run([real, *sys.argv[1:]])
         subprocess.run(rule["then"], shell=True, check=True, capture_output=True)
         sys.exit(done.returncode)
+    print(rule.get("stdout", ""), end="")
     print(rule["stderr"], end="", file=sys.stderr)
     sys.exit(rule.get("exit", 1))
 os.execv(real, [real, *sys.argv[1:]])
@@ -381,3 +382,147 @@ def test_a_push_in_the_middle_of_a_poll_does_not_make_the_old_commit_green(repo:
     assert done.returncode == 0, done.stdout + done.stderr
     assert f"green on {repo.head()}" in done.stdout
     assert first not in done.stdout
+
+
+# An answer that could not be read is never "nothing there".
+
+
+@pytest.mark.parametrize("call", [RULESETS, CLASSIC])
+def test_a_network_drop_while_the_required_checks_are_read_is_not_none_required(repo: Repo, call: str):
+    repo.github(checks=[{"name": "lint", "bucket": "pass"}], **{"required" if call == RULESETS else "protection": ["test"]})
+    repo.road({"calls": [call], "stderr": NO_NETWORK, "times": 5})  # as often as gh is tried in one poll
+
+    done = repo.wait("--until", "green")
+
+    assert repo.applied() == 5
+    assert repo.waited() > STILL_WAITING, done.stdout
+    assert done.stdout == ""
+
+
+@pytest.mark.parametrize("call", [RULESETS, CLASSIC, THREADS, "statusCheckRollup"])
+def test_an_answer_that_github_refuses_ends_the_wait_with_its_error(repo: Repo, call: str):
+    repo.road({"calls": [call], "stderr": "gh: Resource not accessible by personal access token (HTTP 403)\n"})
+
+    done = repo.wait("--until", "green")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "Resource not accessible by personal access token (HTTP 403)" in done.stdout
+    assert "green on" not in done.stdout
+
+
+def test_a_green_line_says_that_the_base_could_not_be_compared(repo: Repo):
+    repo.road({"calls": ["/compare/"], "stderr": "gh: Not Found (HTTP 404)\n"})
+
+    done = repo.wait("--until", "green")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "GitHub could not compare it with main" in done.stdout
+
+
+def test_a_private_repo_on_a_free_plan_has_no_rules(repo: Repo):
+    repo.road({"calls": [RULESETS], "stderr": "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)\n"})
+
+    done = repo.wait("--until", "green")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_a_short_network_drop_does_not_end_the_wait(repo: Repo):
+    repo.github(checks=[{"name": "test", "bucket": "pass", "after": 100}])
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
+    repo.road({"calls": ["api"], "since": 20, "stderr": NO_NETWORK, "times": 7})  # a poll that fails, and more
+
+    done = repo.wait("--until", "green")
+
+    assert repo.applied() == 7
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"green on {repo.head()}" in done.stdout
+
+
+@pytest.mark.parametrize("error", [
+    NO_NETWORK,
+    'Post "https://api.github.com/graphql": dial tcp 140.82.121.6:443: connect: network is unreachable\n',
+    'Post "https://api.github.com/graphql": read tcp 10.0.0.2:5050->140.82.121.6:443: read: no route to host\n',
+    "gh: API rate limit exceeded for user ID 1. (HTTP 403)\n",
+])
+def test_a_lasting_fault_ends_the_wait_with_the_original_error(repo: Repo, error: str):
+    repo.road({"calls": ["api"], "since": 20, "stderr": error})
+
+    done = repo.wait("--until", "any-change")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "GitHub unreachable for 10 polls" in done.stdout
+    assert error.splitlines()[0] in done.stdout
+    assert len(done.stdout.splitlines()) == 1
+
+
+@pytest.mark.parametrize("until", ["green", "ready"])
+def test_a_branch_name_that_looks_like_a_network_error_has_no_checks(repo: Repo, until: str):
+    repo.github(checks=[])
+    repo.run("git", "push", "-q", "origin", "work:refs/heads/fix/request-timeout")
+    repo.pull_request(headRefName="fix/request-timeout")
+
+    done = repo.wait("--until", until)
+
+    assert done.returncode == 1, done.stderr
+    assert f"no CI checks on {repo.head()} after 60 seconds" in done.stdout
+
+
+def test_a_repo_named_like_a_network_error_that_does_not_exist_is_not_retried(repo: Repo):
+    error = "GraphQL: Could not resolve to a Repository with the name 'acme/timeout'. (repository)"
+    repo.road({"calls": ["pr view"], "stderr": f"{error}\n"})
+
+    done = repo.wait("--repo", "acme/timeout")
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert error in done.stdout
+    assert repo.waited() == 0
+
+
+@pytest.mark.parametrize("answer", ["", '{"data": {"reposi', '{"data": {"repository": null}}'])
+@pytest.mark.parametrize("call", [THREADS, "statusCheckRollup"])
+def test_an_answer_that_is_cut_short_is_read_again(repo: Repo, call: str, answer: str):
+    repo.road({"calls": [call], "stdout": answer, "stderr": "", "exit": 0, "times": 1})
+
+    done = repo.wait("--until", "green")
+
+    assert repo.applied() == 1
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"green on {repo.head()}" in done.stdout
+
+
+@pytest.mark.parametrize("call", [RULESETS, CLASSIC])
+def test_an_empty_answer_about_the_required_checks_is_not_none_required(repo: Repo, call: str):
+    repo.github(checks=[{"name": "lint", "bucket": "pass"}], **{"required" if call == RULESETS else "protection": ["test"]})
+    repo.road({"calls": [call], "stdout": "", "stderr": "", "exit": 0, "times": 1})
+
+    done = repo.wait("--until", "green")
+
+    assert repo.applied() == 1
+    assert repo.waited() > STILL_WAITING, done.stdout
+    assert done.stdout == ""
+
+
+def test_a_network_drop_while_the_repo_is_looked_up_is_not_no_repo(repo: Repo):
+    repo.road({"calls": ["repo view"], "stderr": NO_NETWORK})
+
+    done = repo.wait("--until", "green")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "error connecting to api.github.com" in done.stdout
+    assert "has no GitHub repo" not in done.stdout
+
+
+def test_a_failed_poll_records_nothing(repo: Repo):
+    """What came in while GitHub answered only in part is reported once it answers in full."""
+    (repo.work / ".git/new.json").write_text(json.dumps([said("someone", "Please look at the total")]))
+    repo.at(40, "python3 -c \"import json; f = open('.git/fakegh/pr-state.json'); s = json.load(f); "
+                "s['comments'] = json.load(open('.git/new.json')); json.dump(s, open('.git/fakegh/pr-state.json', 'w'))\"")
+    repo.road({"calls": ["statusCheckRollup"], "since": 40, "stderr": BAD_GATEWAY})
+
+    first = repo.wait("--until", "any-change")
+    repo.run("rm", ".git/road/gh")
+    second = repo.wait("--until", "any-change")
+
+    assert first.returncode == 1 and "Please look" not in first.stdout, first.stdout
+    assert second.returncode == 0 and "comment from someone: Please look at the total" in second.stdout, second.stderr

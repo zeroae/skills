@@ -75,11 +75,18 @@ MAX_FAILED_POLLS = 10
 # A head with no CI check after this long gets none: GitHub registers the first
 # one within seconds of a push.
 NO_CHECKS_SECONDS = 60
-TRANSIENT = re.compile(
-    r"HTTP (5\d\d|429)|rate limit|timed? ?out|connection (reset|refused)|EOF|"
-    r"temporar|could not resolve host|TLS handshake|Something went wrong",
+# How gh reports that the network failed, when GitHub gave no HTTP status: its own
+# words for a host that does not resolve, Go's for a request without an answer, and
+# those for an answer that broke off.
+NETWORK = re.compile(
+    r"error connecting to|check your internet connection|\b(Get|Post) \"https?://|time(d )?out|deadline exceeded|"
+    r"connection (reset|refused|closed)|network is unreachable|no route to host|no such host|could not resolve host|"
+    r"\bEOF\b|stream error|GOAWAY|broken pipe|TLS handshake|unexpected end of JSON|invalid character|"
+    r"temporar|Something went wrong",
     re.IGNORECASE,
 )
+# What GitHub answers for the rules of a private repo whose plan has no rulesets.
+NO_RULES = "Upgrade to GitHub Pro or make this repository public"
 FAILED = ("fail", "cancel")
 # What `gh pr checks` makes of each conclusion. Every other state is pending.
 BUCKETS = {
@@ -173,16 +180,27 @@ def fail(message: str, code: int = 2) -> NoReturn:
     sys.exit(code)
 
 
-def gh(args: list[str], allow: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[str]:
-    """Run gh. Retries transient failures (HTTP 5xx or 429, network) with backoff."""
+def is_transient(message: str) -> bool:
+    """Whether the same call can work a little later. An HTTP status settles it, before
+    any word is looked at: the message can hold the name of a repo or a branch."""
+    status = re.search(r"\bHTTP (\d{3})\b", message)
+    if "rate limit" in message.lower():
+        return True
+    if status:
+        return status.group(1) in ("408", "429") or status.group(1) >= "500"
+    return "Could not resolve to a" not in message and bool(NETWORK.search(message))
+
+
+def gh(args: list[str]) -> str:
+    """What gh prints. Retries transient failures with backoff."""
     delay = 2
     for attempt in range(5):
         proc = subprocess.run(["gh", *args], capture_output=True, text=True)
-        transient = proc.returncode != 0 and bool(TRANSIENT.search(proc.stderr))
-        if not transient and proc.returncode in allow:
-            return proc
-        lines = proc.stderr.strip().splitlines()
-        message = lines[-1] if lines else f"gh exited {proc.returncode}"
+        if proc.returncode == 0:
+            return proc.stdout
+        lines = [line.strip() for line in proc.stderr.splitlines() if line.strip()]
+        message = "; ".join(lines)[:300] or f"gh exited {proc.returncode}"
+        transient = is_transient(message)
         if not transient or attempt == 4:
             raise GhError(message, transient)
         log(f"gh {' '.join(args[:2])}: {message}; retry in {delay}s")
@@ -192,7 +210,19 @@ def gh(args: list[str], allow: tuple[int, ...] = (0,)) -> subprocess.CompletedPr
 
 
 def gh_lines(args: list[str]) -> list[str]:
-    return [line for line in gh(args).stdout.splitlines() if line]
+    return [line for line in gh(args).splitlines() if line]
+
+
+def gh_json(args: list[str]) -> list[Any]:
+    """The JSON values gh prints, one a line. There is always one, so that an answer
+    that got lost is not taken for an empty one."""
+    try:
+        values = [json.loads(line) for line in gh_lines(args)]
+    except ValueError:
+        values = []
+    if not values:
+        raise GhError(f"GitHub's answer to gh {' '.join(args[:2])} broke off", True)
+    return values
 
 
 def bot_name(text: str | None) -> str | None:
@@ -244,8 +274,10 @@ def parse_target(raw: str | None, repo: str | None) -> tuple[str, int]:
         fail(f"'{raw}' is not a valid PR number")
     if not repo:
         try:
-            repo = gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).stdout.strip()
+            repo = gh(["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"]).strip()
         except GhError as error:
+            if error.transient:
+                fail(f"GitHub unreachable while looking up the repo of the current directory: {error}", 1)
             fail(f"no --repo given and the current directory has no GitHub repo ({error})")
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo):
         fail(f"'{repo}' is not owner/name")
@@ -336,14 +368,16 @@ class GitHub:
         for name, value in variables.items():
             if value is not None:
                 args += ["-F" if isinstance(value, int) else "-f", f"{name}={value}"]
-        proc = gh(args)
-        return json.loads(proc.stdout)["data"]
+        answer = gh_json(args)[0]
+        return answer.get("data") or {}
 
     def about_pr(self, text: str, seen: Json | None, **variables: str | None) -> Json:
         """Answer a query about the pull request, which still has to be as `seen`."""
         owner, name = self.repo.split("/")
         data = self.query(text, owner=owner, name=name, number=self.pr, **variables)
-        now = data["repository"]["pullRequest"]
+        now = (data.get("repository") or {}).get("pullRequest")
+        if not now:
+            raise GhError("GitHub's answer does not hold the pull request", True)
         if seen and any(now[key] != seen[key] for key in IDENTITY.split()):
             raise Moved
         return data
@@ -366,7 +400,10 @@ class GitHub:
             comments = thread["comments"]
             while comments["pageInfo"]["hasNextPage"]:
                 after = comments["pageInfo"]["endCursor"]
-                comments = self.query(THREAD_QUERY, thread=thread["id"], after=after)["node"]["comments"]
+                node = self.query(THREAD_QUERY, thread=thread["id"], after=after).get("node")
+                if not node:
+                    raise GhError(f"GitHub's answer does not hold the thread {thread['id']}", True)
+                comments = node["comments"]
                 thread["comments"]["nodes"] += comments["nodes"]
         return first, lists
 
@@ -375,23 +412,24 @@ class GitHub:
         protection. Knowing them up front means a required check that has not started
         yet counts as pending, instead of green by omission. Classic protection comes
         from the branch itself: `branches/<base>/protection` answers only repo admins,
-        and gives everyone else the 404 of a branch without protection."""
+        and gives everyone else the 404 of a branch without protection. Any error but
+        NO_RULES fails the poll: it does not say that nothing is required."""
         branch = quote(base, safe="")
         sources = (
             (
                 f"repos/{self.repo}/rules/branches/{branch}?per_page=100",
-                '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context',
+                '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]',
             ),
-            (f"repos/{self.repo}/branches/{branch}", ".protection.required_status_checks | .contexts[]?, .checks[]?.context"),
+            (f"repos/{self.repo}/branches/{branch}", "[.protection.required_status_checks | .contexts[]?, .checks[]?.context]"),
         )
         names: set[str] = set()
         for path, jq in sources:
             try:
-                names.update(gh_lines(["api", "--paginate", path, "--jq", jq]))
+                for page in gh_json(["api", "--paginate", path, "--jq", jq]):
+                    names.update(page)
             except GhError as error:
-                if error.transient:  # the next poll reads them again
+                if NO_RULES not in str(error):
                     raise
-                log(f"could not read required checks from {path}: {error}")
         return frozenset(names)
 
     def checks(self, pr: Json) -> tuple[list[Json], str]:
@@ -400,6 +438,8 @@ class GitHub:
         after: str | None = None
         while True:
             repository = self.about_pr(CHECKS_QUERY, pr, head=pr["headRefOid"], after=after)["repository"]
+            if not repository["object"]:
+                raise GhError(f"GitHub's answer does not hold the commit {pr['headRefOid']}", True)
             contexts = (repository["object"]["statusCheckRollup"] or {}).get("contexts")
             for context in contexts["nodes"] if contexts else []:
                 key, run = check(context)
@@ -431,8 +471,8 @@ class GitHub:
     def count_behind(self, base_oid: str, head: str) -> int | None:
         if (base_oid, head) not in self.behind:
             try:
-                count = gh(["api", f"repos/{self.repo}/compare/{base_oid}...{head}", "--jq", ".behind_by"]).stdout
-                self.behind[base_oid, head] = int(count)
+                compared = gh_json(["api", f"repos/{self.repo}/compare/{base_oid}...{head}", "--jq", ".behind_by"])
+                self.behind[base_oid, head] = compared[0]
             except GhError as error:
                 if error.transient:
                     raise
