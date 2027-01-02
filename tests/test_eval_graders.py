@@ -187,3 +187,11 @@ CODE = [file for file in LLM if str(getattr(graders.load(file).sees, "get", str)
 def test_a_grader_of_code_has_two_right_samples_and_a_wrong_one(file):
     of_this = [s for s in graders.samples() if file in s.files]
     assert sum(s.right for s in of_this) >= 2 and not all(s.right for s in of_this)
+
+
+PATTERN = [(g, s) for s in graders.samples() for g in s.files if graders.load(g).options["type"] == "regex"]
+
+
+@pytest.mark.parametrize("file, sample", PATTERN, ids=[f"{name(g)}-{s.path.parent.name}-{s.path.stem}" for g, s in PATTERN])
+def test_a_pattern_gives_each_of_its_samples_the_known_verdict(file, sample):
+    assert graders.load(file).grade(sample.path.read_text()).passed is sample.right

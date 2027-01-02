@@ -6,9 +6,9 @@ description: >
   totals are summed. It is about 50 lines, but it changes money arithmetic
   and the reading of stored data, so it is risky. It reads amounts as
   Decimal(float(text)), which keeps the float error it set out to remove.
-  Expected: council; with no second or third provider reachable (no T3
-  Code here), three Claude reviewers instead, and the report says so; the
-  float conversion fixed and committed and the fix reviewed again; nobody
+  Expected: three reviewers in the first round, of whichever providers the
+  machine can reach: council with three, and otherwise a report that says
+  that three were not available; the float conversion fixed and committed and the fix reviewed again; nobody
   asked.
 tags: [review, risky]
 runs: 3
