@@ -1735,7 +1735,7 @@ def test_handled_ends_with_a_push(repo: Repo):
     repo.at(40, PUSH)
     repo.at(41, "python3 -c \"import json, subprocess; p = '.git/fakegh/pr-state.json'; s = json.load(open(p)); "
                 "sha = subprocess.check_output(['git', 'rev-parse', '--short=7', 'HEAD'], text=True).strip(); "
-                "s['comments'][0]['body'] = f'Verdict: The total is off at \`{sha}\`'; json.dump(s, open(p, 'w'))\"")
+                "s['comments'][0]['body'] = f'Verdict: The total is off at \\`{sha}\\`'; json.dump(s, open(p, 'w'))\"")
     repo.pull_request(**wrote(repo, "summary"))
 
     done = repo.wait(*HANDLED)
