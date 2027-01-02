@@ -14,8 +14,10 @@ Never write your own polling or `sleep` loop. Use one watcher per PR:
   handing off, blocking, or asking the user a question.
 - **Outside T3 Code:** Run `scripts/pr-wait <pr> [--repo owner/name] [--until ready|green|any-change]`
   from this skill's directory (exit 0 = ready/merged, 1 = needs action, 2 = bad
-  input). Pass `--until green` unless Greptile or Macroscope reviews this
-  repo's pull requests: the default, `ready`, waits for one of them.
+  input or a fault of the setup, which the line names: it says nothing about the
+  PR, so fix it and start again). Pass `--until green` unless Greptile or
+  Macroscope reviews this repo's pull requests: the default, `ready`, waits for
+  one of them.
 
 `pr-wait` stops with `no CI checks on <sha>` when 60 seconds pass without one.
 Find out whether CI runs for this PR: the triggers and filters of the

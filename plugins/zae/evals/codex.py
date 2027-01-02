@@ -49,10 +49,12 @@ def ask(tmp_path, env):
             cwd=repo, env=env, stdin=subprocess.DEVNULL, text=True, timeout=180,
         )
         events = (json.loads(line) for line in output.splitlines())
-        calls = [
-            Call(event["item"]["command"], event["item"]["aggregated_output"]) for event in events
+        # A command is logged when it starts and when it ends; one that never ended stays "in_progress".
+        commands = {
+            event["item"]["id"]: event["item"] for event in events
             if event["type"] in ("item.started", "item.completed") and event["item"]["type"] == "command_execution"
-        ]
+        }
+        calls = [Call(c["command"], c["aggregated_output"], c["status"] != "completed") for c in commands.values()]
         assert repo_state(repo) == before, "the session committed or changed the repo"
         reply = answer.read_text()
         assert "/zae:" not in reply and "claude-plugins-official" not in reply
