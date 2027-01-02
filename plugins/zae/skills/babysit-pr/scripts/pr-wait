@@ -229,7 +229,7 @@ query($owner: String!, $name: String!, $number: Int!, $head: GitObjectID!, $afte
               __typename
               ... on CheckRun {{
                 name status conclusion startedAt completedAt detailsUrl title summary
-                checkSuite {{ app {{ slug }} workflowRun {{ event workflow {{ name }} }} }}
+                checkSuite {{ app {{ slug }} workflowRun {{ event workflow {{ id }} }} }}
               }}
               ... on StatusContext {{ context state targetUrl createdAt description creator {{ login __typename }} }}
             }}
@@ -712,7 +712,7 @@ def epoch(started: str) -> float | None:
 
 def check(context: Json) -> tuple[tuple[str, ...], Json]:
     """A check run or a commit status as one shape, and what a re-run of it shares: who
-    makes it, its workflow, its name, and last the event that started it."""
+    makes it, its workflow's id, its name, and last the event that started it."""
     key: tuple[str, ...]
     if context["__typename"] == "StatusContext":
         name, state, link = context["context"], context["state"], context["targetUrl"]
@@ -723,7 +723,7 @@ def check(context: Json) -> tuple[tuple[str, ...], Json]:
         state = context["conclusion"] if context["status"] == "COMPLETED" else context["status"]
         run = (context["checkSuite"] or {}).get("workflowRun") or {}
         app = ((context["checkSuite"] or {}).get("app") or {}).get("slug")
-        key = (app or "", (run.get("workflow") or {}).get("name") or "", name, run.get("event") or "")
+        key = (app or "", (run.get("workflow") or {}).get("id") or "", name, run.get("event") or "")
         started, ended = context["startedAt"], context["completedAt"]
         text = "\n".join(filter(None, [context["title"], context["summary"]]))
         bot = bot_name(app)

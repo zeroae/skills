@@ -948,6 +948,9 @@ def test_a_run_cancelled_after_another_one_passed_still_counts(repo: Repo, event
     (ran("build", "fail", run=1, app="buildkite"), ran("build", run=2, app="circleci-checks")),
     (ran("build", "cancel", run=1, workflow="Docs"), ran("build", run=2)),
     (ran("build", "cancel", run=1, app="buildkite"), ran("build", run=2, app="circleci-checks")),
+    # Two workflows of one name (pytorch/pytorch has two active `linux-binary-manywheel`).
+    (ran("build", "fail", run=1, workflowId="W_1"), ran("build", run=2, workflowId="W_2")),
+    (ran("build", "cancel", run=1, workflowId="W_1"), ran("build", run=2, workflowId="W_2")),
 ])
 @pytest.mark.parametrize("required", [[], ["build"]])
 def test_a_check_that_shares_only_its_name_with_one_that_passed_still_fails(repo: Repo, failed: dict, passed: dict, required: list[str]):
