@@ -1,0 +1,24 @@
+schema_version: "1.1"
+name: to-spec-replay-offload-specs
+description: >
+  The map of to-spec/replay-offload, with the necessity test and the split
+  already answered: nothing is dropped. The first specs written from this map
+  left out points its tickets had settled, and two fresh agents found them
+  only after the owner objected: the 110-minute maximum of a Preset (#7), the
+  size limits of a workflow (#3), nested repos without commits (#5), and a
+  `--help` that explains Presets (#16). Expected: every one of them is in a
+  spec, as are the rows and `watch <id> <item>` of #6.
+  Needs .git/fakebin first on PATH: run it by hand (see the README).
+tags: [to-spec, settled, replay]
+runs: 3
+execution:
+  prompt: >-
+    /zae:to-spec 1. I have already seen the necessity test and the split.
+    Everything the tickets settled is needed: cut, merge and weaken nothing.
+    Test through one seam, the whole command. Do not ask me to check anything,
+    just write the specs.
+  max_turns: 120
+  timeout_seconds: 2700
+  allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Agent, Bash]
+context:
+  scaffold_script: scaffold.sh

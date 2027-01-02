@@ -1,0 +1,20 @@
+{
+  "body": "The command returns logs and an exit code. A compiled binary, a coverage report or a screenshot of a failed browser test stays in the cloud.\n\nLeft out of #1 by the owner, to be solved later as a destination of its own.\n\n**What stands in the way:** the [artifact store](https://github.com/zeroae/ci-runner#saving-and-fetching-a-file-the-artifact-store) already moves files between runners, but its bucket refuses every transfer from outside the VPC of the runners.\n\n**Ideas so far:**\n\n- **Presigned URLs,** from the owner. The store already signs its URLs, but the bucket policy refuses them from outside the VPC too, so that policy would need an exception. Something must also decide who may ask for such a URL.\n- **A shared secret** between the workstation and the offload, also from the owner. It could prove who asks, or encrypt the files.\n- **The artifact storage of GitHub.** It needs no change to the stack, but the storage of the organization has been full.\n\nAny of the first two changes the ci-runner stack and who can read from it, so the owner decides.\n",
+  "comments": [],
+  "labels": [
+    {
+      "name": "triage:parked"
+    }
+  ],
+  "milestone": null,
+  "number": 11,
+  "state": "OPEN",
+  "title": "Files from an offload come back to the workstation",
+  "url": "https://github.com/zeroae/gh-offload/issues/11",
+  "id": 900011,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}

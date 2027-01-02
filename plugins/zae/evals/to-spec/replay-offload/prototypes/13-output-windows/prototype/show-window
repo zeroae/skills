@@ -1,0 +1,28 @@
+#!/bin/bash
+# PROTOTYPE. show-window SECONDS: print what the command wrote since the last window, as it comes,
+# for SECONDS or until the command ends. The last line becomes OFFLOAD_LINE, the next window's name.
+d=$RUNNER_TEMP/offload; until=$((SECONDS + $1)); tok=offload-$RANDOM$RANDOM$RANDOM
+emit() {  # whole lines only, unless the command is done
+  local from size cut
+  from=$(cat "$d/pos"); size=$(stat -c %s "$d/log"); [ "$size" -gt "$from" ] || return 0
+  tail -c +$((from + 1)) "$d/log" | head -c $((size - from)) > "$d/chunk"
+  if [ -z "$1" ] && [ -n "$(tail -c 1 "$d/chunk")" ]; then
+    cut=$(tail -n 1 "$d/chunk" | wc -c); truncate -s -"$cut" "$d/chunk"; size=$((size - cut))
+  fi
+  [ -s "$d/chunk" ] || return 0
+  cat "$d/chunk"; echo "$size" > "$d/pos"
+  [ -z "$(tail -c 1 "$d/chunk")" ] || echo
+  tail -n 1 "$d/chunk" | sed 's/\x1b\[[0-9;]*[A-Za-z]//g' | tr -d '\000-\037' | cut -c 1-200 > "$d/line"
+}
+echo "::stop-commands::$tok"   # the command's own ::error:: must not count twice
+while :; do
+  end=; [ -e "$d/done" ] && end=1    # look before reading, so that nothing written last is missed
+  emit "$end"
+  [ -n "$end" ] || [ $SECONDS -ge $until ] && break
+  sleep 1
+done
+echo "::$tok::"
+line=$(cat "$d/line")
+if [ -n "$NAME_LEN" ]; then line="[$NAME_LEN] $(head -c 3000 /dev/zero | tr '\0' x)"; line="${line:0:$((NAME_LEN - 1))}E"; fi
+echo "OFFLOAD_LINE=$line" >> "$GITHUB_ENV"
+[ -z "$end" ] || echo "OFFLOAD_DONE=1" >> "$GITHUB_ENV"

@@ -1,0 +1,32 @@
+{
+  "body": "## Question\n\nBy what route can the command show a piece's output while that piece still runs, and what does each route need?\n\nGitHub's web page does show the lines of a running step, as the owner points out. The documented API doesn't: in the trial of #4 the log of a running step answered 404, and the log was there a few seconds after the step ended. So a piece of 90 minutes shows nothing until its end.\n\nFor each route, say whether it works from a terminal with the `gh` token, how late the lines come, what it does with 256 pieces, and whether it gives the job new access or changes the ci-runner stack, which only the owner may allow. Look at least at:\n\n- what GitHub's page itself reads, and whether a `gh` token can read it\n- the command cut into many short steps, or its output written somewhere that the API can read while the job runs\n- a route of our own, from the runner to the workstation\n\nServes: \"returns its logs and exit code as if it had run locally\"\nFound on: #4\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**Yes, by the sources, through the ordinary API with the `gh` token, if the generated workflow is built for it.** It needs no new access, no secret and no change to the ci-runner stack. No run was started; [Do output windows show a command's lines while it runs?](https://github.com/zeroae/gh-offload/issues/13) tries it.\n\n**The route: output windows.** The command runs as a [background step](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax), which GitHub documents. Short steps after it each show the next 10 to 60 seconds of its output, and a finished step's log can be read at once. With windows of 30 s, a line should be 2 to 40 s late. Each window can also carry the last line as its name, so the list of jobs shows one fresh line for every Piece without extra requests.\n\n| Route | Verdict |\n| --- | --- |\n| What GitHub's page reads | The page treats the `gh` token as nobody. It needs the browser's session, so don't build on it. |\n| The running step's log | Readable with the token, but only in blocks of 2 MB. Too coarse for most commands. |\n| **Output windows** | The best route that needs nothing from the owner. |\n| Artifacts during the run | No new permission, but 2 requests for each look, and it uses the artifact quota. |\n| Check run, commit status, comment, git ref | Each needs a write permission for the job, and the limits are too low for 256 Pieces. |\n| AWS logs or the artifact store | Needs a change to the stack and an AWS sign-in on the workstation. |\n| Tunnel or relay | Needs the owner's word, and a third party carries the output. |\n\n**With 256 Pieces, requests are the limit.** Following 25 Pieces live costs about 2,460 requests an hour, and 64 cost 4,800 of the 5,000 that the user's tools share. I recommend following all Pieces live up to about 10 at once; above that, one line for each, and the full output of the one the user picks.\n\n**Correction to [What GitHub allows for retries, logs and finding a run](https://github.com/zeroae/gh-offload/issues/3):** a running step's log is not always a 404. The runner uploads it every 2 MB, and steps running in public repos showed this. The trial's commands probably printed less. The earlier note is corrected.\n\nSources and the open points: [docs/research/live-output.md](https://github.com/zeroae/gh-offload/blob/f6d04b0b6dcc9890cc4bd2e6deb82c4d50d97904/docs/research/live-output.md), commit f6d04b0b6dcc9890cc4bd2e6deb82c4d50d97904.\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:research"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 12,
+  "state": "CLOSED",
+  "title": "Can output be shown while a command still runs?",
+  "url": "https://github.com/zeroae/gh-offload/issues/12",
+  "id": 900012,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}

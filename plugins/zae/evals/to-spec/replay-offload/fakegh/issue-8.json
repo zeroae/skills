@@ -1,0 +1,44 @@
+{
+  "body": "## Question\n\nHow do offloads, several at a time and some of them started by agents, leave room for pull requests? The runners start jobs in the order they came, within one vCPU budget for each capacity. Options: a default limit on pieces at once; a limit that the command keeps across offloads; another capacity by default; or a budget of its own, which changes the ci-runner stack and is for the owner.\n\nServes: \"to the ZeroAE CI runners\"\nFound on: charting\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\nFrom [What you see during an offload, and how you leave it](https://github.com/zeroae/gh-offload/issues/6): only Ctrl-C or `cancel` stops an Offload. One whose command was killed, for example by an agent's time limit, goes on and uses the vCPU budget until it ends, at most until the runners' limit of 2 hours.\n"
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\nFrom [What a preset can say](https://github.com/zeroae/gh-offload/issues/7): still open here is the capacity when no flag, Preset or repo default names one. The size is then 4 vCPUs, and the architecture is the workstation's. `strategy` is refused in a Preset, so a limit on Pieces at once needs a key or a flag of its own. Every Piece of a Preset gets the same capacity; only its Shared build may use another.\n"
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**They don't leave room by default: every Piece starts as soon as the runners allow, and a run in no hurry can ask for a limit.** The owner decided this on 2027-01-01, against the recommended default of 32 vCPUs for each Offload.\n\n- **Limit:** none by default. `--max-pieces <n>`, or `max-pieces` in a Preset, caps how many Pieces run at once.\n- **Several Offloads at a time:** nothing holds them back. A budget for Offloads in the ci-runner stack stays out of scope.\n- **Capacity when nothing names one:** Fargate Spot. It starts sooner (about 35 s against 92 s), and pull requests need it less. It has no Docker, so a command that needs Docker has to name EC2 Spot, by flag, in a Preset or as the repo's default.\n- **On-Demand:** allowed like the two Spot kinds, with no special rule. Each On-Demand kind has 8 vCPUs for all repos, so an Offload there can hold up deploys.\n- **No notice** when an Offload asks for more vCPUs than its budget has. The command carries no budget numbers.\n\nWhat this costs: a long list on one capacity keeps later pull requests there waiting until its Pieces have started, and a forgotten Offload goes on, as [What you see during an offload, and how you leave it](https://github.com/zeroae/gh-offload/issues/6) says.\n\n**How the limit has to be built.** I tried it in the canary repo with short jobs on Fargate Spot, 7 runs in all, a few cents by estimate:\n\n| | Waiting Pieces | Their machines |\n| --- | --- | --- |\n| `strategy.max-parallel: 1`, 3 Pieces | `queued` | started at once, idle, holding their vCPUs |\n| one job-level `concurrency` group with `queue: max`, 3 Pieces | `pending` | started when their turn came |\n| two such groups, 4 Pieces, one of them failing | `pending` | 2 ran at a time, and the rest ran after the failure too |\n| a `concurrency` group for the whole workflow, 3 runs | no jobs yet | started when their turn came |\n\nSo the generated workflow needs `max-pieces` groups of its own, with each Piece assigned to one. On our runners, the next Piece of a group started 85 to 96 s after the one before it ended (4 cases); on a GitHub-hosted runner it took about 2 s. By [GitHub's documentation](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency), 100 jobs can wait in a group and further ones are cancelled. That was not tried, and it means a limit of 1 or 2 must be refused for 256 Pieces.\n\n**The name:** `max-pieces`, kept by the owner for now over `max-items`, which reads as a limit on the list, and `max-parallel`, GitHub's word. Piece is the word the other tickets use too. It is the sixth word of our own in a Preset.\n\n**Chosen here and not asked:** `strategy` stays refused, with a message that points to `max-pieces`.\n\nThe reasons are in ADR-0001-007, and ADR-0001-005 now names the key: [commit](https://github.com/zeroae/gh-offload/commit/ebce26bacf3d5426ff34633ccee2ae815a2bdd98).\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:grilling"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 8,
+  "state": "CLOSED",
+  "title": "How offloads share the runners with pull requests",
+  "url": "https://github.com/zeroae/gh-offload/issues/8",
+  "id": 900008,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}

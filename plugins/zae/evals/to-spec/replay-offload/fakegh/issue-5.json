@@ -1,0 +1,50 @@
+{
+  "body": "## Question\n\nWhat does the snapshot take from the working tree, and when does the command refuse or ask? Untracked files, files that look like secrets, large files, Git LFS, submodules, and a working tree in the middle of a merge. A snapshot goes to the repo's own remote, and may stay there for days after a failure.\n\nServes: \"from a working tree\"\nFound on: charting\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "From [Does the basic path work from push to exit code?](https://github.com/zeroae/gh-offload/issues/4): the snapshot of the trial took everything that isn't ignored. It pushed without the user's hooks, and Git LFS uploads its files from a hook, so LFS needs an answer of its own here. It was not tried."
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "**The files as they are now, checked before the push.** The owner agreed on 2027-01-01. The command never asks: agents run it with nobody to answer. It goes on, or it refuses and says why.\n\n**Takes**\n\n- tracked files as they are on disk, and every untracked file that isn't ignored; it prints how many untracked ones. Ignored files never go, and no flag or preset adds them.\n- LFS content that GitHub doesn't have yet, with no size limit; it prints the size\n- the public submodules that are checked out in the working tree, and only those, fetched on the runner\n\nIts parent is the newest ancestor of HEAD that GitHub already has, so unpushed commits stay on the workstation.\n\n**Refuses, before anything is pushed**\n\n- a file that is new to GitHub, or changed, and looks like a secret, by name or by content. A `betterleaks:allow` comment on the line marks a lasting exception.\n- a file that is new to GitHub, or changed, and is larger than 10 MB, unless LFS handles it\n- unresolved merge conflicts; a merge or rebase with everything resolved and added goes through\n- a checked-out submodule that has edits, has a commit that isn't on its remote, or is private. Jobs get no new access.\n- a public repo, since the runners serve only private ones\n\n`--allow <path>` lets one file through the first two checks. An agent can pass it too: it guards against accidents only.\n\n**Leaves out, and names in one line:** git repos and worktrees inside the tree that aren't submodules, and edits hidden from git with skip-worktree or assume-unchanged.\n\n**What the trials showed** (git 2.43, scratch repos with a local remote, nothing sent to GitHub):\n\n- `git add --all` into the copied index takes conflict markers without complaint, loses edits inside a submodule without a word, sends a nested repo as a pointer only, and fails on a nested repo that has no commits. So each needs a check of its own.\n- With the parent on the remote, a secret in an older unpushed commit did not arrive, the user's state stayed the same, and a push from a shallow clone worked. With HEAD as the parent, a shallow clone was refused by a remote that lacked its history.\n- `git lfs push <remote> <commit>` sends the content without the user's hook and without a ref.\n- Push protection is off in all private repos of `zeroae` that were checked, and none was found that uses LFS. Two have submodules.\n\nThe reasons are in [ADR-0001-002](https://github.com/zeroae/gh-offload/blob/wayfinder/1/docs/adr/0001-002-snapshot-from-newest-remote-commit.md) ([commit](https://github.com/zeroae/gh-offload/commit/0be0eca8e66a525ce912bc2e6397260db8af5595)), and the glossary's **Snapshot** now says what is left out.\n\n**Still to try:** [Do LFS files and submodules reach the runner?](https://github.com/zeroae/gh-offload/issues/14)\n"
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**Changed by [When offload branches are deleted, and by whom](https://github.com/zeroae/gh-offload/issues/10), on the owner's word of 2027-01-01:** new LFS content no longer goes along without a limit. An Offload that has LFS content GitHub doesn't have yet is refused, and `--allow <path>` lets a file through. GitHub keeps such content for good, and only its support, or deleting the repo, removes it. The rest of this answer stands.\n"
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**Changed by [Do LFS files and submodules reach the runner?](https://github.com/zeroae/gh-offload/issues/14), on the owner's word of 2027-01-01:** an Offload never uploads LFS content, and `--allow` no longer lets an LFS file through. Files whose content GitHub already has still go. The rest of this answer stands.\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:grilling"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 5,
+  "state": "CLOSED",
+  "title": "What may a snapshot contain?",
+  "url": "https://github.com/zeroae/gh-offload/issues/5",
+  "id": 900005,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}

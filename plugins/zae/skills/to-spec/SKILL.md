@@ -32,30 +32,66 @@ The first unit is the smallest one that delivers something real. Each later unit
 
    Cut the units from extend and new alone. When everything is already there, write no spec: report what does it, and stop.
 
-   Then **test what is left for necessity.** What planning decided is enough to solve the problem; not all of it is needed. Write the problem as an outcome: who gets what they could not get before (the map's Destination, or the conversation). When you cannot, ask the user for it before going on. Then start one sub-agent with a fresh context window, since you would defend your own list. Give it the problem and the list of extend and new behaviours, each with the decision it came from, and nothing else. For each behaviour it answers four questions:
+   Then **test what is left for necessity.** What planning decided is enough to solve the problem; not all of it is needed. Write the problem as an outcome: who gets what they could not get before (the map's Destination, or the conversation). When you cannot, ask the user for it before going on.
+
+   **What a prototype settled skips this test.** When the user tried a prototype and gave its verdict, its parts to keep are needed. They go into the units as the ticket states them. To drop or shrink one anyway, ask the user in a question of its own: show the prototype's output for that part, and say what they would no longer see or be able to do.
+
+   Then start one sub-agent with a fresh context window, since you would defend your own list. Give it:
+
+   - the problem;
+   - the parts a prototype settled, marked as settled;
+   - every other extend and new behaviour, with the decision it came from in the ticket's words, and the facts behind that decision (a trial's result, a request of the user's).
+
+   It answers four questions for each behaviour that is not settled. Pass them on word for word, and add no standard of your own:
 
    - **Which part of the problem fails without it?** Name a concrete situation where the user is worse off. When there is none, it is a cut.
    - **Do the others already imply it?** Then it merges into the one that does.
    - **Would a weaker version still solve the problem?** Then it is weakened to that.
    - **Does it guard against lost or wrong data, or a security hole?** Then it is kept, whatever the problem statement says.
 
-   It returns each behaviour as keep (with its situation), weaken, merge or cut. A cut is not lost: it goes to the Out of Scope of the unit it would have been in, with the reason. A cut or a weakening of something planning decided is the user's call: put them all in the question below, each with its reason, and write no spec until they answer.
+   It returns each behaviour as keep (with its situation), weaken, merge or cut.
+
+   **Then judge the verdicts together**, since one cut can rely on something another cut removes. Apply them all. Then walk through each way the destination is used, from start to end: each form of input, a person at a terminal, an agent. Compare each walk with what planning decided.
+
+   - **Withdraw** a verdict that relies on something now gone, whose reason the ticket contradicts, or that leaves someone without a correct result. That nobody is on record as needing it is no reason to accept a wrong one.
+   - **Write down the loss** of each verdict that stays: what the user no longer sees or can do, and when. Write "none" when there is none.
+
+   Each cut goes to the Out of Scope of the unit it would have been in, with the reason. A cut, a merge or a weakening of something planning decided is the user's call: put them all in the question below, each with its reason and its loss, and write no spec until they answer.
 
 3. Sketch out the seams at which you're going to test the feature. Existing seams should be preferred to new ones. Use the highest seam possible. If new seams are needed, propose them at the highest point you can. The fewer seams across the codebase, the better - the ideal number is one.
 
 4. Cut the destination into deliverable units (above). Give each a short title saying what it delivers, and order them.
 
-Check with the user, in one question, that the seams and the cut match their expectations: list the units in order, one line each on what a user gets from it, then what is already there and gets no unit, then what the necessity test would cut, weaken or merge, each with its reason. If the user has already said not to check, go straight on, unless the necessity test changed something planning decided: that part is still asked.
+Check with the user, in one question, that the seams and the cut match their expectations: list the units in order, one line each on what a user gets from it, then what is already there and gets no unit, then what the necessity test would cut, weaken or merge, each with its reason and its loss. If the user has already said not to check, go straight on, unless the necessity test changed something planning decided: that part is still asked.
 
 5. Find the effort's milestone: the map's milestone (wayfinder opens one with every map), or the one the conversation's work is already in. Only when there is none, open one: `gh api repos/{owner}/{repo}/milestones -f title="<short name>" -f description="<destination>"`. The title is a short name for the effort: a few words, at most 40 characters, with no number or prefix. The destination, as a sentence, is the description. On a tracker without milestones, keep the units together the way the tracker groups work (for example, numbered folders under the effort's folder).
 
-6. Write one spec per unit using the template below, then publish each to the project issue tracker, in order, in the milestone (`gh issue create --milestone "<title>" ...`). Apply the `ready-for-agent` triage label - no need for additional triage. Then, in a second pass once every spec has its number, link each unit as blocked by the units it builds on, with the tracker's native blocking, and fill in the real numbers wherever a spec names another.
+6. Write one spec per unit using the template below, as draft files in a temporary folder.
 
-7. **Hand the proposals' branch to the first unit**, when there is one. The branch keeps its name, and becomes the first unit's branch: its proposals reach the default branch with the first unit's code, every ADR still Proposed, and later units read them there. Its draft pull request becomes the first unit's: retitle it after the first unit's spec, and rewrite its body to say it carries the effort's proposals, with the first unit's build to follow, and to name that spec under `## Tracking`, as `- Spec: #<n> <title>`. The draft closes no issue yet: `implement-spec` adds `Closes #<ticket>` for each ticket. Open no other pull request. The first unit's spec names the branch (see the template).
+7. **Compare the drafts with what was settled**, before you publish any. Start a sub-agent with a fresh context window. With more than eight tickets, start two at once: split the tickets between them, and give each all the drafts. Tell it that some points are missing, since writing specs always loses some. Give it:
 
-8. If the specs came from a wayfinder map, link the map from each spec's Further Notes, then close the map with a comment listing the specs in order, and the unit its branch went to.
+   - the drafts;
+   - the cuts the user approved, in the words they approved;
+   - every closed ticket of the map, with its resolution;
+   - the proposals' branch, with its research notes, and each prototype's parts to keep;
+   - every point the conversation settled, as a list, since it cannot read the conversation.
 
-9. Report the units in order, each with its link and one line on what it delivers, then what was already there and got no unit.
+   It goes through its tickets statement by statement: every rule, number, default, limit, flag, key, message, exit code, table row, part to keep and "not tried". For each it writes down the draft and the line that carry it, or "nowhere". A rule that holds in several places (a flag and a file's key, one piece and many) needs a line for each. It returns:
+
+   - **Missing**: a settled point that is nowhere, or in only some of its places, and is not an approved cut.
+   - **Changed**: a line of a draft that says something else than its ticket, or something weaker.
+   - **Reopened**: a point a draft calls open, or its own choice, that a ticket settled.
+   - **Not built**: something a draft relies on that no draft builds and the code does not have, such as a help text another unit was to extend.
+
+   Check each one at its source, then correct the drafts. A point you would rather leave out is a new cut: ask the user. When a draft departs from a ticket, say so in its Out of Scope, with the user's answer that allows it, so the builder knows which one holds. Then have the corrected drafts compared again. Done when nothing that comes back holds at its source.
+
+8. Publish each spec to the project issue tracker, in order, in the milestone (`gh issue create --milestone "<title>" ...`). Apply the `ready-for-agent` triage label - no need for additional triage. Then, in a second pass once every spec has its number, link each unit as blocked by the units it builds on, with the tracker's native blocking, and fill in the real numbers wherever a spec names another.
+
+9. **Hand the proposals' branch to the first unit**, when there is one. The branch keeps its name, and becomes the first unit's branch: its proposals reach the default branch with the first unit's code, every ADR still Proposed, and later units read them there. Its draft pull request becomes the first unit's: retitle it after the first unit's spec, and rewrite its body to say it carries the effort's proposals, with the first unit's build to follow, and to name that spec under `## Tracking`, as `- Spec: #<n> <title>`. The draft closes no issue yet: `implement-spec` adds `Closes #<ticket>` for each ticket. Open no other pull request. The first unit's spec names the branch (see the template).
+
+10. If the specs came from a wayfinder map, link the map from each spec's Further Notes, then close the map with a comment listing the specs in order, and the unit its branch went to.
+
+11. Report the units in order, each with its link and one line on what it delivers, then what was already there and got no unit.
 
 <spec-template>
 

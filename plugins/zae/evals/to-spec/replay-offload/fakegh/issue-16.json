@@ -1,0 +1,32 @@
+{
+  "body": "## Question\n\nHow does an agent in a private `zeroae` repo find out that `gh offload` exists, how to call it, and when to choose it over a local run? Options for where that knowledge lives: the command's own help, a skill, a hook or session context from a plugin, or a few lines in each repo's `AGENTS.md`. Say which one place holds it, who keeps it in step with the command, what rule tells an agent to offload instead of running locally, whether an agent may start an offload without asking, and how it waits for a run that outlasts its own time limit.\n\nServes: \"It works for the owner and their agents in private `zeroae` repos\"\nFound on: charting\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**One short skill tells agents that the command exists and when to use it, and `gh offload --help` alone tells them how. Agents offload without asking.** The owner agreed on 2027-01-01.\n\n**Where it lives:** a plugin of its own, `offload`, in [zeroae/skills](https://github.com/zeroae/skills), which already serves Claude Code, Codex and Antigravity. The skill points to `--help` and repeats none of it, so a new flag changes nothing there. Whoever changes one of the rules below changes the skill.\n\n**What the skill says**\n\n| | Rule |\n| --- | --- |\n| Which repos | private ones in `zeroae`; the runners serve no others |\n| When | if a Preset fits the full run, offload it; without one, offload what is expected to take over 5 minutes; a single test, or the quick loop while editing, stays local |\n| Permission | none needed, except for `--allow`, which needs the owner's word each time |\n| Waiting | the normal command as a background task, with no polling loop. An agent without background tasks runs it in the foreground, and comes back with `gh offload watch <id>` if its time limit ends the command |\n| Exit code 125 | act on the reason in the last line, `retry` at most once for Lost pieces, otherwise tell the owner. Never report it as passed or failed tests, and don't start the long run locally without the owner's word |\n| The repo isn't set up for the runners, as the command suspects | `gh offload cancel <id>`, and tell the owner. When the runners are only busy, keep waiting |\n| The command is missing | `gh extension install zeroae/gh-offload`, and say so |\n| Presets | agents may add and change them. Naming a secret that the file doesn't name yet needs the owner's word |\n\n**Why not elsewhere**\n\n- **A skill in this repo,** installed with `gh skill`: command and skill would change together, but `gh skill` is a preview, and each workstation has to update by itself.\n- **Inside the zae plugin:** it is public, and its other users have no such runners.\n- **Lines in each repo's `AGENTS.md`:** copies that drift apart.\n- **`--detach` and a later `watch`:** nothing runs a Lost piece again until somebody follows the Offload.\n\n**What this rests on:** the 5 minutes are a judgment, not a measurement. An Offload takes about 35 to 92 s to its first line, plus the Setup. The permission rules are instructions: the command can't tell an agent from a person, so it can't enforce them.\n\n**Not tried:** whether agents follow the skill. Nothing was built for this ticket. It has no ADR, since each rule is easy to change later.\n\n**Also decided by the owner:** starting existing workflows with `--workflow`, and running a Preset locally, are out of scope of the map.\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:grilling"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 16,
+  "state": "CLOSED",
+  "title": "How agents learn the command, and when they offload",
+  "url": "https://github.com/zeroae/gh-offload/issues/16",
+  "id": 900016,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}
