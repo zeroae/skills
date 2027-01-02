@@ -5,7 +5,8 @@ import os
 import re
 import subprocess
 import tempfile
-from typing import NamedTuple
+from collections.abc import Callable
+from typing import NamedTuple, TypeVar
 
 import pytest
 
@@ -23,6 +24,8 @@ or wrong, and the answer.
 
 Give the reason first, in one or two sentences that quote the words that decide, and then the verdict.\
 """
+
+T = TypeVar("T")
 
 SCHEMA = {
     "type": "object",
@@ -114,16 +117,26 @@ def _gives(command: str, reply: str, case: str) -> Verdict:
 
 
 def _judge(case: str, reply: str) -> Verdict:
-    """Claude's verdict. Without a clear one the test fails here, and says why."""
+    return ask(f"<case>\n{case}\n</case>\n\n<answer>\n{reply}\n</answer>", _verdict,
+               "--system-prompt", INSTRUCTIONS, "--json-schema", json.dumps(SCHEMA))
+
+
+def _verdict(result: dict) -> Verdict:
+    verdict = result["structured_output"]
+    return Verdict({"right": True, "wrong": False}[verdict["verdict"]], verdict["reason"])
+
+
+def ask(prompt: str, verdict: Callable[[dict], T], *flags: str) -> T:
+    """The verdict in Claude's result; `verdict` raises a LookupError, TypeError or ValueError when it holds none. Then
+    the test fails here, and says why."""
     # The owner's login, and nothing of a Claude Code session that runs this eval. A key in a variable would win over the login.
     env = {k: v for k, v in os.environ.items() if k == "CLAUDE_CONFIG_DIR" or not k.startswith(("CLAUDE", "ANTHROPIC_"))}
     with tempfile.TemporaryDirectory(prefix="zae-judge-") as empty:
         try:
             run = subprocess.run(
                 ["claude", "-p", "--model", MODEL, "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
-                 "--system-prompt", INSTRUCTIONS, "--json-schema", json.dumps(SCHEMA), "--output-format", "json"],
-                input=f"<case>\n{case}\n</case>\n\n<answer>\n{reply}\n</answer>", cwd=empty, env=env, capture_output=True,
-                encoding="utf-8", errors="replace", timeout=120,
+                 *flags, "--output-format", "json"],
+                input=prompt, cwd=empty, env=env, capture_output=True, encoding="utf-8", errors="replace", timeout=120,
             )
         except OSError as error:
             pytest.fail(f"The judge gave no clear verdict: Claude Code did not start: {error}")
@@ -131,9 +144,8 @@ def _judge(case: str, reply: str) -> Verdict:
             pytest.fail("The judge gave no clear verdict: `claude` did not answer in 120 seconds")
     try:
         result = json.loads(run.stdout)
-        verdict = result["structured_output"]
-        if run.returncode == 0 and not result["is_error"] and verdict["verdict"] in ("right", "wrong"):
-            return Verdict(verdict["verdict"] == "right", verdict["reason"])
-    except (ValueError, KeyError, TypeError):
+        if run.returncode == 0 and not result["is_error"]:
+            return verdict(result)
+    except (LookupError, TypeError, ValueError):
         pass
     pytest.fail(f"The judge gave no clear verdict: `claude` ended with exit code {run.returncode} and printed {run.stdout + run.stderr!r}")

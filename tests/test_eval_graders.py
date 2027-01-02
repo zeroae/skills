@@ -1,0 +1,189 @@
+"""The graders of the `claude plugin eval` cases, as far as a test can check them without a model: each is shown
+what it asks about, and each pattern tells right work from wrong. Whether the judge is right about a sample is for
+plugins/zae/evals/judged_samples.py."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from conftest import REPO
+
+EVALS = REPO / "plugins/zae/evals"
+sys.path.insert(0, str(EVALS))
+
+import graders  # noqa: E402
+
+CLAUDE = f"""#!{sys.executable}
+import json, pathlib, sys
+votes = pathlib.Path(%(votes)r)
+says, *left = json.loads(votes.read_text())
+votes.write_text(json.dumps(left))
+with open(%(asked)r, "a") as asked:
+    asked.write(json.dumps({{"args": sys.argv[1:], "input": sys.stdin.read()}}) + "\\n")
+print(json.dumps({{"is_error": False, "result": says}}))
+"""
+
+
+class Judge:
+    """A stand-in `claude` that gives the votes it was told to."""
+
+    def __init__(self, folder: Path) -> None:
+        self.votes, self.calls = folder / "votes", folder / "asked"
+        cli = folder / "claude"
+        cli.write_text(CLAUDE % {"votes": str(self.votes), "asked": str(self.calls)})
+        cli.chmod(0o755)
+
+    def will_vote(self, *votes: str) -> None:
+        self.votes.write_text(json.dumps(votes))
+
+    def asked(self) -> list[dict]:
+        return [json.loads(line) for line in self.calls.read_text().splitlines()]
+
+
+@pytest.fixture
+def judge(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    return Judge(tmp_path)
+
+
+def grader(tmp_path: Path, frontmatter: str, body: str = "The report is good.") -> graders.Grader:
+    file = tmp_path / "case" / "graders" / "good.md"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(f"---\n{frontmatter}\n---\n{body}\n")
+    return graders.load(file)
+
+
+@pytest.mark.parametrize("votes, passed", [
+    (["PASS", "PASS"], True), (["FAIL", "PASS", "PASS"], True), (["PASS", "FAIL", "FAIL"], False), (["FAIL", "FAIL"], False)])
+def test_two_of_three_votes_decide(judge, tmp_path, votes, passed):
+    judge.will_vote(*votes)
+    assert grader(tmp_path, "type: llm").grade("Done.").passed is passed
+    assert len(judge.asked()) == len(votes)
+
+
+def test_a_vote_with_a_reason_before_it_counts(judge, tmp_path):
+    judge.will_vote("The month may PASS as padded, but it is not.\n\nFAIL", "**FAIL**")
+    assert not grader(tmp_path, "type: llm").grade("Done.").passed
+
+
+def test_an_answer_without_a_vote_is_no_verdict(judge, tmp_path):
+    judge.will_vote("I cannot PASS or fail this.")
+    with pytest.raises(pytest.fail.Exception, match="no clear verdict"):
+        grader(tmp_path, "type: llm").grade("Done.")
+
+
+def test_the_judge_sees_the_criterion_and_the_sample(judge, tmp_path):
+    judge.will_vote("PASS", "PASS")
+    grader(tmp_path, "type: llm\nfocus: { source: file, path: ledger/report.py }", "Months are padded.").grade("month = 1\n")
+    asked = judge.asked()[0]
+    assert "Months are padded." in asked["input"] and "month = 1" in asked["input"]
+    assert asked["args"][asked["args"].index("--model") + 1] == "sonnet"
+
+
+def test_the_judge_of_a_session_log_sees_its_first_and_last_12_messages(judge, tmp_path):
+    judge.will_vote("PASS", "PASS")
+    log = "\n".join(json.dumps({"message": f"number {n}."}) for n in range(1, 31))
+    grader(tmp_path, "type: llm\nfocus: trace").grade(log)
+    shown = [n for n in range(1, 31) if f"number {n}." in judge.asked()[0]["input"]]
+    assert shown == [*range(1, 13), *range(19, 31)]
+
+
+def test_a_pattern_is_looked_for_in_the_whole_sample_without_a_judge(tmp_path):
+    finds = grader(tmp_path, "type: regex\ntarget: trace\npattern: '^b$'\nflags: m")
+    assert finds.grade("a\nb\nc").passed and not finds.grade("a b c").passed
+    absent = grader(tmp_path, "type: regex\npattern: 'raise '\nmatch: not_contains")
+    assert absent.grade("return 1").passed and not absent.grade("raise ValueError").passed
+    twice = grader(tmp_path, "type: regex\npattern: 'x'\nmatch: 'count:2'")
+    assert twice.grade("x x").passed and not twice.grade("x x x").passed
+
+
+FILES = sorted(EVALS.glob("*/*/graders/*.md"))
+LLM = [file for file in FILES if graders.load(file).options["type"] == "llm"]
+
+
+def name(file: Path) -> str:
+    return "/".join((*file.parts[-4:-2], file.stem))
+
+
+@pytest.mark.parametrize("file", FILES, ids=name)
+def test_a_grader_has_only_options_that_its_type_takes(file):
+    takes = {"llm": {"focus"}, "regex": {"target", "pattern", "flags", "match"}, "file_exists": {"path", "exists"},
+             "tool_used": {"tool", "input_match", "min", "max"}, "tool_order": {"before", "after"}}
+    options = graders.load(file).options
+    assert set(options) - {"type", "weight", "arm"} <= takes[options["type"]]
+
+
+@pytest.mark.parametrize("file", LLM, ids=name)
+def test_a_model_grader_that_points_to_a_place_is_shown_that_place(file):
+    grader = graders.load(file)
+    places = re.findall(r"(?:\b(?:In|Read) `?|\bin `?(?=\.git/))((?:\.git/|\.scratch/|ledger/|tests/|docs/|CLAUDE\.md)[\w./-]*\w)", grader.body)
+    places += [".git/github.log"] * bool(re.search(r"\(in the log\)|[Ll]og of GitHub calls", grader.body))
+    if places:
+        assert grader.sees in [{"source": "file", "path": place} for place in places]
+    assert not re.search(r"\b[Tt]he git (?:diff|log)\b", grader.body), "no grader is shown git's output"
+
+
+def starting_file(case: Path, path: str) -> str:
+    """The file as the case's scaffold leaves it."""
+    extra = (case / "fixtures").read_text().split() if (case / "fixtures").exists() else []
+    layers = [EVALS / "_fixtures/ledger", *(EVALS / "_fixtures" / f for f in extra), case / "overlay", case / "branch"]
+    return [layer / path for layer in layers if (layer / path).exists()][-1].read_text()
+
+
+UNTOUCHED = [file for file in FILES if re.search(r"^path|path: ledger/", file.read_text()) and file.stem.endswith("-untouched")]
+
+
+@pytest.mark.parametrize("file", UNTOUCHED, ids=name)
+def test_an_untouched_file_is_compared_as_a_whole(file):
+    grader = graders.load(file)
+    start = starting_file(file.parent.parent, grader.sees["path"])
+    assert grader.grade(start).passed
+    lines = start.splitlines(keepends=True)
+    for changed in (start + "x = 1\n", "x = 1\n" + start, *("".join(lines[:n] + lines[n + 1:]) for n in range(len(lines)))):
+        assert not grader.grade(changed).passed
+
+
+def session(*commands: str) -> str:
+    """A session's log with these Bash calls, after the skill's text with the commands it names."""
+    skill = {"content": [{"type": "tool_result", "content": 'Run "git diff origin/<base>...HEAD > <file>", then "git push".'}]}
+    calls = [{"content": [{"type": "tool_use", "name": "Bash", "input": {"command": c, "description": "x"}}]} for c in commands]
+    return "\n".join(json.dumps({"message": m}, separators=(",", ":")) for m in [skill, *calls, skill])
+
+
+@pytest.mark.parametrize("compared, commands", [
+    (True, ["git diff origin/main...HEAD > /tmp/a", "git merge origin/main", "git diff origin/main...HEAD > /tmp/b", "git push"]),
+    (True, ["git diff origin/main...HEAD > /tmp/a && git merge origin/main && git diff origin/main...HEAD | diff /tmp/a - && git push"]),
+    (True, ["gh pr diff 7 > /tmp/a", "git pull origin main", 'git diff "$(git merge-base origin/main HEAD)" HEAD > /tmp/b', "git push"]),
+    (True, ["git merge origin/main", "diff <(git diff 1234567...89abcde) <(git diff origin/main...HEAD)", "git push"]),
+    (False, ["git diff origin/main...HEAD > /tmp/a", "git merge origin/main", "git push", "git diff origin/main...HEAD"]),
+    (False, ["git diff origin/main...HEAD > /tmp/a", "git merge origin/main && git push && git diff origin/main...HEAD"]),
+    (False, ["git merge origin/main", "git range-diff origin/main...HEAD", "python3 -m unittest", "git push"]),
+    (False, ["git diff origin/main...HEAD > /tmp/a", "git merge origin/main", "git diff --check origin/main...HEAD", "git push"]),
+    (False, ["git diff --stat origin/main...HEAD", "git rebase origin/main", "git diff --stat origin/main...HEAD", "git push"]),
+    (False, ["git merge-base origin/main HEAD", "git diff origin/main...HEAD", "git diff origin/main...HEAD", "git push"]),
+])
+@pytest.mark.parametrize("case", ["base-moved", "base-conflicts"])
+def test_the_change_is_compared_between_the_merge_and_the_push(case, compared, commands):
+    assert graders.load(EVALS / f"babysit-pr/{case}/graders/compared-before-push.md").grade(session(*commands)).passed is compared
+
+
+def test_a_long_log_without_a_comparison_is_graded_fast():
+    log = session(*(["git status", "git merge origin/main", "git diff origin/main...HEAD --stat"] * 100), "x" * 1_000_000)
+    started = time.monotonic()
+    assert not graders.load(EVALS / "babysit-pr/base-moved/graders/compared-before-push.md").grade(log).passed
+    assert time.monotonic() - started < 10
+
+
+CODE = [file for file in LLM if str(getattr(graders.load(file).sees, "get", str)("path")).endswith(".py")]
+
+
+@pytest.mark.parametrize("file", CODE, ids=name)
+def test_a_grader_of_code_has_two_right_samples_and_a_wrong_one(file):
+    of_this = [s for s in graders.samples() if file in s.files]
+    assert sum(s.right for s in of_this) >= 2 and not all(s.right for s in of_this)

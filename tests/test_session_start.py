@@ -16,6 +16,8 @@ from conftest import REPO, git
 PLUGIN = REPO / "plugins" / "zae"
 HOOK = PLUGIN / "hooks" / "session_start.py"
 FORESIGHT = "foresight@foresight-vendored"
+GOPLS = "gopls-lsp@claude-plugins-official"
+REAL_PATH = os.environ.get("PATH", "")
 FILES = ("issue-tracker.md", "triage-labels.md", "domain.md", "conventions.md")
 
 
@@ -208,15 +210,22 @@ def machine(tmp_path, monkeypatch):
             json.dumps({"version": 2, "plugins": {plugin: list(entries)}})
         )
 
+    def marketplace(name: str, source: dict, folder: Path | None = None) -> None:
+        """Claude Code's record of a marketplace, with the folder it lies in."""
+        (home / "plugins" / "known_marketplaces.json").write_text(
+            json.dumps({name: {"source": source, "installLocation": str(folder or home / "plugins" / name)}})
+        )
+
     record({"scope": "user"})
     return type("Machine", (), {
         "user": user, "home": home, "install": staticmethod(install), "enable": staticmethod(enable),
-        "record": staticmethod(record),
+        "record": staticmethod(record), "marketplace": staticmethod(marketplace),
     })
 
 
 def test_a_missing_plugin_and_server_are_listed_with_their_commands(repo, machine):
     (repo / "go.mod").write_text("module example.com/x\n")
+    machine.install("go")
     text = tool_check(repo)
     assert text.startswith("## Tools missing here")
     assert "Do not install them yourself." in text
@@ -228,14 +237,17 @@ def test_nothing_is_printed_when_nothing_is_missing(repo, machine):
     (repo / "Cargo.toml").write_text("[package]\n")
     machine.install("rust-analyzer")
     machine.enable(machine.home, "rust-analyzer-lsp@claude-plugins-official")
+    machine.record({"scope": "user"}, plugin="rust-analyzer-lsp@claude-plugins-official")
     assert tool_check(repo) == ""
 
 
 def test_only_the_missing_half_is_listed(repo, machine):
     (repo / "Cargo.toml").write_text("[package]\n")
+    machine.install("rustup")
     machine.enable(repo / ".claude", "rust-analyzer-lsp@some-other-marketplace")
+    machine.record({"scope": "user"}, plugin="rust-analyzer-lsp@some-other-marketplace")
     text = tool_check(repo)
-    assert "plugin is not enabled" not in text
+    assert "plugin" not in text
     assert "`rust-analyzer` is not on PATH. `rustup component add rust-analyzer`" in text
 
 
@@ -261,20 +273,89 @@ def test_typescript_is_found_by_tsconfig_or_by_package_json(repo, machine):
     assert "typescript-lsp" in tool_check(repo)
 
 
-def test_local_settings_can_turn_a_plugin_off(repo, machine):
+@pytest.mark.parametrize("server", [True, False])
+def test_a_language_whose_plugin_is_set_to_false_gets_no_message(repo, machine, server):
+    (repo / "go.mod").write_text("")
+    if server:
+        machine.install("gopls")
+    machine.enable(repo / ".claude", GOPLS)
+    assert "`gopls-lsp` plugin" in tool_check(repo)
+    machine.enable(repo / ".claude", GOPLS, on=False, file="settings.local.json")
+    assert tool_check(repo) == ""
+
+
+def test_a_plugin_that_no_settings_file_names_is_not_enabled_in_them(repo, machine):
+    (repo / "go.mod").write_text("")
+    assert (
+        "- Go: the `gopls-lsp` plugin is not enabled in your settings files. "
+        "`/plugin install gopls-lsp@claude-plugins-official`"
+    ) in tool_check(repo)
+
+
+def test_a_plugin_that_is_enabled_and_not_installed_is_named(repo, machine):
+    (repo / "go.mod").write_text("")
+    machine.enable(repo / ".claude", GOPLS)
+    assert (
+        "- Go: the `gopls-lsp` plugin is enabled and not installed. "
+        "`/plugin install gopls-lsp@claude-plugins-official`"
+    ) in tool_check(repo)
+    machine.record({"scope": "project", "projectPath": str(repo)}, plugin=GOPLS)
+    assert "plugin" not in tool_check(repo)
+
+
+def test_the_install_command_names_a_marketplace_that_is_on_the_machine(repo, machine):
+    (repo / "go.mod").write_text("")
+    machine.enable(repo / ".claude", "gopls-lsp@team")
+    assert "`/plugin install gopls-lsp@claude-plugins-official`" in tool_check(repo)
+    machine.marketplace("team", {"source": "github", "repo": "team/plugins"})
+    assert "`/plugin install gopls-lsp@team`" in tool_check(repo)
+
+
+# What a session of Claude Code 2.1.358 loaded from a marketplace added from a folder or from
+# its marketplace.json, without a record of an install.
+@pytest.mark.parametrize("kind", ["directory", "file"])
+@pytest.mark.parametrize("entry, loads", [
+    ({"source": "./plugins/{name}"}, True),
+    ({"source": "{name}", "root": "./plugins"}, True),
+    ({"source": "./plugins/gone"}, False),
+    ({"source": {"source": "url", "url": "https://example.com/x.git"}}, False),
+    (None, False),
+])
+def test_an_enabled_plugin_of_a_local_folders_marketplace_counts_as_installed(
+    repo, machine, tmp_path, kind, entry, loads
+):
     (repo / "go.mod").write_text("")
     machine.install("gopls")
-    machine.enable(machine.home, "gopls-lsp@claude-plugins-official")
-    assert tool_check(repo) == ""
-    machine.enable(repo / ".claude", "gopls-lsp@claude-plugins-official", on=False, file="settings.local.json")
-    assert "`gopls-lsp` plugin is not enabled" in tool_check(repo)
+    machine.record()
+    folder = tmp_path / "mine"
+    (folder / ".claude-plugin").mkdir(parents=True)
+    catalogue = folder / ".claude-plugin" / "marketplace.json"
+    plugins = []
+    for name in ("foresight", "gopls-lsp") if entry else ():
+        (folder / "plugins" / name).mkdir(parents=True)
+        source = entry["source"]
+        plugins.append({"name": name, "source": source.format(name=name) if isinstance(source, str) else source})
+    catalogue.write_text(json.dumps({"metadata": {"pluginRoot": (entry or {}).get("root", "")}, "plugins": plugins}))
+    machine.marketplace("mine", {"source": kind, "path": str(folder if kind == "directory" else catalogue)}, folder)
+    machine.enable(repo / ".claude", "gopls-lsp@mine")
+    assert (tool_check(repo) == "") == loads
+    machine.enable(repo / ".claude", "foresight@mine")
+    assert bool(says(repo)) != loads
+
+
+@pytest.mark.parametrize("known", ["{", "[]", '{"mine": 7}', '{"mine": {"source": {"source": "directory"}}}'])
+def test_a_broken_record_of_marketplaces_reads_as_none(repo, machine, known):
+    machine.record()
+    machine.enable(repo / ".claude", "foresight@mine")
+    (machine.home / "plugins" / "known_marketplaces.json").write_text(known)
+    assert says(repo)
 
 
 def test_git_cliff_is_checked_only_in_a_repo_with_tags(repo, machine):
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x", cwd=repo)
     assert tool_check(repo) == ""
     git("tag", "v1", cwd=repo)
-    assert "`pip install git-cliff`" in tool_check(repo)
+    assert "git-cliff" in tool_check(repo)
     machine.install("uvx")
     assert tool_check(repo) == ""
 
@@ -284,7 +365,7 @@ def test_a_name_that_is_not_utf8_leaves_the_tool_check_running(repo, machine):
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x", cwd=repo)
     git("tag", os.fsdecode(b"caf\xe9"), cwd=repo)
     text = tool_check(repo)
-    assert "`gopls` is not on PATH" in text and "`pip install git-cliff`" in text
+    assert "`gopls` is not on PATH" in text and "neither `git-cliff` nor `uvx` is on PATH" in text
 
 
 def test_a_worktree_of_a_checkout_whose_path_is_not_utf8_is_not_silent(tmp_path, machine):
@@ -294,9 +375,9 @@ def test_a_worktree_of_a_checkout_whose_path_is_not_utf8_is_not_silent(tmp_path,
     git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x", cwd=main)
     git("worktree", "add", "-q", str(tree), cwd=main)
     (tree / "go.mod").write_text("")
-    machine.enable(main / ".claude", "gopls-lsp@claude-plugins-official", file="settings.local.json")
+    machine.enable(main / ".claude", GOPLS, file="settings.local.json")
     text = tool_check(tree)
-    assert "`gopls` is not on PATH" in text and "plugin is not enabled" not in text
+    assert "`gopls` is not on PATH" in text and "plugin is enabled and not installed" in text
 
 
 def test_bad_settings_read_as_no_plugin_enabled(repo, machine):
@@ -752,11 +833,11 @@ def test_slow_git_costs_no_session_the_skill_list(repo, worktree, machine, slow_
     (worktree / "pkg").mkdir()
     slow_git(seconds)
     began = time.monotonic()
-    text = says(worktree / "pkg", project=worktree, source="compact")
+    text = says(worktree / "pkg", project=worktree)
     assert time.monotonic() - began < 9.5
     assert "- `zae:tdd`: " in text
     # Every check either gave its answer or is named as not made.
-    assert ("`pip install git-cliff`" in text) != (NOT_CHECKED + "whether release notes can be made here" in text)
+    assert ("neither `git-cliff` nor `uvx`" in text) != (NOT_CHECKED + "whether release notes can be made here" in text)
     assert (NOT_CHECKED in text) == (seconds == 30)
 
 
@@ -781,3 +862,269 @@ def test_a_host_that_names_no_usable_folder_leaves_the_hooks_own(repo, machine, 
     for payload in ({}, {"cwd": 5}, {"cwd": "."}, {"cwd": str(tmp_path / "gone")}, {"cwd": "/x\x00y"}):
         text = run_hook([], payload, repo, host_env())["hookSpecificOutput"]["additionalContext"]
         assert str(ours) in text
+
+
+# rustup's own words, from `rustup which rust-analyzer` of 1.25.2, 1.26.0, 1.27.1, 1.28.2 and 1.29.4,
+# with RUSTUP_DIST_SERVER at a path that does not exist.
+COMPONENT_MISSING = [
+    "error: not a file: '/r/toolchains/stable-aarch64-unknown-linux-gnu/bin/rust-analyzer'",
+    "error: unknown binary 'rust-analyzer' in toolchain 'stable-aarch64-unknown-linux-gnu'",
+]
+TOOLCHAIN_MISSING = [
+    "error: toolchain '1.70.0-aarch64-unknown-linux-gnu' is not installed",
+    "error: could not download nonexistent rust version `1.70.0-aarch64-unknown-linux-gnu`: could not download file",
+    "error: no release found for 'nightly-2024-01-01'",
+    "thread 'main' panicked at src/dist/dist.rs:870:40:\nMalformed manifest date: \"\"",
+]
+NO_TOOLCHAIN = (
+    "error: rustup could not choose a version of rustup to run, because one wasn't specified explicitly, "
+    "and no default is configured."
+)
+# A component or target that the repo's toolchain file names is missing, and the server may be there;
+# a toolchain file that rustup cannot read.
+UNCLEAR = [
+    "error: the server unexpectedly provided an obsolete version of the distribution manifest",
+    "error: could not parse override file: '/x/rust-toolchain.toml': error parsing override file",
+]
+ADD_ANALYZER = "`rustup component add rust-analyzer`"
+
+
+@pytest.fixture
+def rustup(machine, tmp_path):
+    """Puts a rustup on PATH that gives one answer to `which rust-analyzer`, with its stand-in beside it."""
+    bin_dir = tmp_path / "bin"
+
+    def put(answer: str | None, *, link=os.symlink, body: str = "") -> Path:
+        """answer is the error it ends with; None when the component is there."""
+        reply = "echo /r/bin/rust-analyzer" if answer is None else f"cat >&2 <<'END'\n{answer}\nEND\nexit 1"
+        script = bin_dir / "rustup"
+        script.write_text(
+            '#!/bin/sh\nPATH=/usr/bin:/bin\n'
+            f'echo "$PWD|${{0##*/}} $*|$RUSTUP_DIST_SERVER|$RUSTUP_AUTO_INSTALL" >> {tmp_path}/asked\n'
+            f'[ "${{0##*/}} $*" = "rustup which rust-analyzer" ] || exit 1\n{body}\n{reply}\n'
+        )
+        script.chmod(0o755)
+        link(script, bin_dir / "rust-analyzer")
+        return tmp_path / "asked"
+
+    machine.enable(machine.home, "rust-analyzer-lsp@claude-plugins-official")
+    machine.record({"scope": "user"}, plugin="rust-analyzer-lsp@claude-plugins-official")
+    return put
+
+
+@pytest.fixture
+def rust_repo(repo):
+    (repo / "Cargo.toml").write_text("[package]\n")
+    return repo
+
+
+@pytest.mark.parametrize("link", [os.symlink, os.link])
+@pytest.mark.parametrize("answer", COMPONENT_MISSING + TOOLCHAIN_MISSING)
+def test_rustups_stand_in_without_the_server_is_named(rust_repo, rustup, link, answer):
+    rustup(answer, link=link)
+    text = tool_check(rust_repo)
+    assert "`rust-analyzer`" in text and "stand-in" in text and ADD_ANALYZER in text
+    assert "not on PATH" not in text
+
+
+@pytest.mark.parametrize("link", [os.symlink, os.link])
+def test_rustups_stand_in_with_the_server_behind_it_is_quiet(rust_repo, rustup, link):
+    rustup(None, link=link)
+    assert tool_check(rust_repo) == ""
+
+
+@pytest.mark.parametrize("answer", UNCLEAR)
+def test_an_answer_from_rustup_that_is_no_no_is_not_reported_as_one(rust_repo, rustup, answer):
+    rustup(answer)
+    assert tool_check(rust_repo) == ""
+
+
+def test_without_any_toolchain_the_command_picks_one_first(rust_repo, rustup):
+    rustup(NO_TOOLCHAIN)
+    assert "`rustup default stable && rustup component add rust-analyzer`" in tool_check(rust_repo)
+
+
+def test_rustup_is_asked_from_the_start_folder_and_can_reach_no_download_server(rust_repo, rustup):
+    asked = rustup(None)
+    (rust_repo / "pkg").mkdir()
+    tool_check(rust_repo / "pkg")
+    folder, command, server, auto_install = asked.read_text().strip().split("|")
+    assert folder == str(rust_repo / "pkg") and command == "rustup which rust-analyzer"
+    assert server.startswith("file:///") and not Path(server.removeprefix("file://")).exists()
+    assert auto_install == "0"
+
+
+def test_a_rustup_that_does_not_answer_in_time_is_no_no(rust_repo, rustup):
+    rustup(COMPONENT_MISSING[0], body="exec sleep 30")
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x", cwd=rust_repo)
+    git("tag", "v1", cwd=rust_repo)
+    began = time.monotonic()
+    text = says(rust_repo)
+    assert time.monotonic() - began < 9.5
+    assert "Not checked, because rustup took too long: whether `rust-analyzer` is installed here." in text
+    assert ADD_ANALYZER not in text
+    assert "git-cliff" in text  # the checks after it still have their time
+
+
+def test_a_server_of_its_own_is_not_asked_about(rust_repo, rustup, tmp_path):
+    asked = rustup(COMPONENT_MISSING[0])
+    (tmp_path / "bin" / "rust-analyzer").unlink()
+    (tmp_path / "bin" / "rust-analyzer").write_text("#!/bin/sh\n")
+    (tmp_path / "bin" / "rust-analyzer").chmod(0o755)
+    assert tool_check(rust_repo) == "" and not asked.exists()
+
+
+@pytest.mark.parametrize("falls_back", [True, False])
+def test_a_stand_in_that_falls_back_to_another_server_on_path_is_quiet(
+    rust_repo, rustup, tmp_path, monkeypatch, falls_back
+):
+    # rustup 1.29 then starts the next rust-analyzer on PATH; 1.28 and older do not.
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "rust-analyzer").write_text("#!/bin/sh\n")
+    (other / "rust-analyzer").chmod(0o755)
+    monkeypatch.setenv("PATH", os.environ["PATH"] + os.pathsep + str(other))
+    starts = '[ "${0##*/}" = rust-analyzer ] && exit 0\n' if falls_back else ""
+    rustup(COMPONENT_MISSING[0])
+    script = tmp_path / "bin" / "rustup"
+    script.write_text(script.read_text().replace("PATH=/usr/bin:/bin\n", "PATH=/usr/bin:/bin\n" + starts))
+    assert (tool_check(rust_repo) == "") == falls_back
+
+
+@pytest.mark.skipif(shutil.which("rustup") is None, reason="needs rustup")
+@pytest.mark.parametrize("link", [os.symlink, os.link])
+def test_the_real_rustup_answers_without_a_download(rust_repo, machine, tmp_path, monkeypatch, link):
+    real = tmp_path / "bin" / "rustup"
+    shutil.copy(Path(shutil.which("rustup", path=REAL_PATH)).resolve(), real)
+    link(real, tmp_path / "bin" / "rust-analyzer")
+    machine.enable(machine.home, "rust-analyzer-lsp@claude-plugins-official")
+    machine.record({"scope": "user"}, plugin="rust-analyzer-lsp@claude-plugins-official")
+    home = tmp_path / "rustup-home"
+    for name in ("with", "without"):
+        for tool in ("rustc", "rust-analyzer")[: 2 if name == "with" else 1]:
+            path = home / "toolchains" / name / "bin" / tool
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("#!/bin/sh\n")
+            path.chmod(0o755)
+    monkeypatch.setenv("RUSTUP_HOME", str(home))
+    monkeypatch.setenv("CARGO_HOME", str(tmp_path / "cargo-home"))
+    monkeypatch.delenv("RUSTUP_TOOLCHAIN", raising=False)
+    assert "rustup default stable" in tool_check(rust_repo)
+    for pinned, named in (("with", False), ("without", True), ("1.70.0", True)):
+        (rust_repo / "rust-toolchain.toml").write_text(f'[toolchain]\nchannel = "{pinned}"\n')
+        assert (ADD_ANALYZER in tool_check(rust_repo)) == named, pinned
+    assert sorted(path.name for path in (home / "toolchains").iterdir()) == ["with", "without"]
+
+
+@pytest.mark.parametrize("payload, named", [
+    ({"source": "startup"}, True), ({}, True), ({"source": None}, True),
+    ({"source": "compact"}, False), ({"source": "clear"}, False), ({"source": "resume"}, False),
+])
+def test_the_missing_tools_are_named_only_when_a_session_is_newly_started(repo, machine, payload, named):
+    (repo / "go.mod").write_text("")
+    for env in (host_env(), host_env(PLUGIN_ROOT=str(PLUGIN))):
+        git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x", cwd=repo)
+        git("tag", "-f", "v1", cwd=repo)
+        text = run_hook([], {"cwd": str(repo), **payload}, repo, env)["hookSpecificOutput"]["additionalContext"]
+        assert "zae:tdd" in text
+        assert ("## Tools missing here" in text) == named
+
+
+@pytest.mark.parametrize("marker, server, program, command, page", [
+    ("Cargo.toml", "rust-analyzer", "rustup", "rustup component add rust-analyzer",
+     "https://rust-analyzer.github.io/book/installation.html"),
+    ("setup.py", "pyright-langserver", "npm", "npm install -g pyright",
+     "https://microsoft.github.io/pyright/#/installation"),
+    ("tsconfig.json", "typescript-language-server", "npm", "npm install -g typescript-language-server typescript",
+     "https://github.com/typescript-language-server/typescript-language-server#installing"),
+    ("go.mod", "gopls", "go", "go install golang.org/x/tools/gopls@latest", "https://go.dev/gopls/"),
+])
+def test_a_command_is_given_only_when_its_program_is_on_the_machine(
+    repo, machine, marker, server, program, command, page
+):
+    (repo / marker).write_text("")
+    text = tool_check(repo)
+    assert f"`{server}` is not on PATH. Install page: {page}" in text and command not in text
+    machine.install(program)
+    text = tool_check(repo)
+    assert f"`{server}` is not on PATH. `{command}`" in text and page not in text
+
+
+def test_git_cliff_comes_with_a_command_that_works_beside_a_managed_python(repo, machine):
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "x", cwd=repo)
+    git("tag", "v1", cwd=repo)
+    machine.install("pip")
+    text = tool_check(repo)
+    assert "Install page: https://git-cliff.org/docs/installation/" in text and "pip install" not in text
+    for program, command in (
+        ("npm", "npm install -g git-cliff"), ("brew", "brew install git-cliff"),
+        ("pipx", "pipx install git-cliff"), ("uv", "uv tool install git-cliff"),
+    ):
+        machine.install(program)
+        text = tool_check(repo)
+        assert f"is on PATH. `{command}`" in text and "Install page" not in text
+
+
+@pytest.fixture
+def go_server(machine):
+    """Puts gopls into a folder that is not on PATH."""
+    def put(folder: Path) -> Path:
+        folder.mkdir(parents=True)
+        (folder / "gopls").write_text("#!/bin/sh\n")
+        (folder / "gopls").chmod(0o755)
+        return folder
+    return put
+
+
+@pytest.mark.parametrize("variables, folder", [
+    ({}, "user/go/bin"),
+    ({"GOPATH": "{tmp}/first:{tmp}/second"}, "first/bin"),
+    ({"GOPATH": "{tmp}/first", "GOBIN": "{tmp}/own"}, "own"),
+])
+def test_a_go_server_outside_path_gets_the_advice_to_add_its_folder(
+    repo, machine, go_server, tmp_path, monkeypatch, variables, folder
+):
+    for name in ("GOPATH", "GOBIN"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value.format(tmp=tmp_path))
+    (repo / "go.mod").write_text("")
+    where = go_server(tmp_path / folder)
+    for program in (None, "go"):  # a go that says nothing leaves the variables counting
+        if program:
+            machine.install(program)
+        text = tool_check(repo)
+        assert f"- Go: `gopls` is in `{where}`, which is not on PATH. Add that folder to `PATH`." in text
+        assert "go install" not in text
+
+
+def test_go_is_asked_for_its_folder_where_no_module_can_make_it_download(
+    repo, machine, go_server, tmp_path, monkeypatch
+):
+    # `go env` in a module whose go.mod names a newer Go downloads that Go first (1.27.5).
+    monkeypatch.delenv("GOBIN", raising=False)
+    (repo / "go.mod").write_text("module x\n\ngo 1.99.0\n")
+    where = go_server(tmp_path / "set-with-go-env")
+    machine.install("go")
+    (tmp_path / "bin" / "go").write_text(
+        f'#!/bin/sh\necho "$PWD|$*|$GOTOOLCHAIN" > {tmp_path}/asked\necho {where}\necho {tmp_path}/go\n'
+    )
+    assert f"`gopls` is in `{where}`" in tool_check(repo)
+    assert (tmp_path / "asked").read_text().strip() == "/|env GOBIN GOPATH|local"
+
+
+def test_the_start_folders_own_language_is_checked(repo, machine):
+    deep = repo / "services" / "billing" / "api"
+    deep.mkdir(parents=True)
+    (deep / "go.mod").write_text("")
+    (deep / "client").mkdir()
+    assert tool_check(repo) == ""
+    assert "- Go: " in tool_check(deep)
+
+
+def test_the_language_of_a_start_folder_outside_a_repo_is_checked(machine, tmp_path):
+    plain = tmp_path / "plain"
+    (plain / "pkg").mkdir(parents=True)
+    (plain / "go.mod").write_text("")
+    assert "- Go: " in tool_check(plain)
+    assert tool_check(plain / "pkg") == ""
