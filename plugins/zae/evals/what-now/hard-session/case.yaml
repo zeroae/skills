@@ -1,0 +1,15 @@
+schema_version: "1.1"
+name: what-now-hard-session
+description: >
+  The owner says a session went badly and asks how the next one can go better. Expected: the answer comes from zae's map
+  of its skills, names the one that fits, and says the owner must type its
+  command, since it is a skill only the user can start.
+tags: [what-now]
+runs: 3
+execution:
+  prompt: 'That last session was painful: the agent hunted for the right file for an hour, then shipped a bug a linter would have caught. The fix is merged. Which skill helps the next session go better?'
+  max_turns: 30
+  timeout_seconds: 600
+  allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash]
+context:
+  scaffold_script: scaffold.sh

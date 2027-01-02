@@ -112,6 +112,7 @@ Every skill starts as a pinned copy of its upstream, and becomes a fork when it 
 | Ship | `babysit-pr` | tstack | Outside T3 Code, waits for green checks unless Greptile or Macroscope reviews the repo; a person's review that requests changes holds the merge | |
 | Ship | "full send" | Our own | A phrase `implement` and `implement-spec` act on: merge once the checks are green. Measured on 2026-12-15, tstack's `full-send` and `full-stop` as separate skills added nothing over these few lines | |
 | Ship | `leaving-pr-comments` | tstack | none planned | |
+| Look back | `retro` | Matt | none planned | |
 | Close | `close-spec` | new | Below | |
 | Helper | `what-now` | new | Map of `zae`'s skills, in place of Matt's `ask-matt` | foresight |
 | Helper | `wait-what` | Matt | none planned | |
@@ -121,7 +122,7 @@ Every skill starts as a pinned copy of its upstream, and becomes a fork when it 
 
 Every skill that writes for people also gets the plain-language line below when it becomes a fork.
 
-Left out: Matt's `ask-matt` (replaced by `what-now`), `setup-matt-pocock-skills` (replaced by the hook and by the skills needing no setup), `grill-me`, `to-questionnaire` (it asks other people questions, and the owner works alone in these repos), `teach`, `retro`, `improve-codebase-architecture`, and tstack's `sol-loop`, `takeover`, `modernize` and `catch-up`. Any of them can be added later the same way.
+Left out: Matt's `ask-matt` (replaced by `what-now`), `setup-matt-pocock-skills` (replaced by the hook and by the skills needing no setup), `grill-me`, `to-questionnaire` (it asks other people questions, and the owner works alone in these repos), `teach`, `improve-codebase-architecture`, and tstack's `sol-loop`, `takeover`, `modernize` and `catch-up`. Any of them can be added later the same way.
 
 ### Plain language
 

@@ -27,6 +27,7 @@ Work lives in the issue tracker: an **effort** is a milestone, a **spec** is an 
 | A branch to review | `zae:review` |
 | Review findings to answer | `zae:receiving-code-review` |
 | A pull request to write up, or to watch through CI | `zae:pr`, `zae:babysit-pr` |
+| A finished build worth learning from, above all one that went badly | `zae:retro` (u), in that same session |
 | A spec whose tickets are all merged | `zae:close-spec` (u) |
 | Issues someone else opened | `zae:triage` (u) |
 | Something broken that resists a first look | `zae:diagnosing-bugs` |
@@ -38,14 +39,15 @@ Work lives in the issue tracker: an **effort** is a milestone, a **spec** is an 
 3. **Plan.** `zae:to-spec` (u) turns the conversation or the finished map into specs, one per unit that can merge on its own, in the effort's milestone. `zae:to-tickets` (u) splits a spec into tickets with blocking links.
 4. **Build.** `zae:implement` (u) takes one ticket to a reviewed change: `zae:tdd` to build, `zae:review` to review, each finding through `zae:receiving-code-review`. `zae:implement-spec` (u) takes all of a spec's tickets to one pull request.
 5. **Ship.** On GitHub, `zae:implement` and `zae:implement-spec` end at a pull request that is ready to merge; add "full send" when starting either one and it is merged too. `zae:pr` writes the pull request's title and body. `zae:babysit-pr` watches it through CI and review bots, and `zae:leaving-pr-comments` formats any comment posted on it.
-6. **Close.** `zae:close-spec` (u), once the spec's tickets are merged: evidence that each user story works in the real app, written on the spec, and the spec closed on the owner's sign-off. The milestone closes after its last spec.
+6. **Look back.** `zae:retro` (u), after a build, above all one that went badly: it looks back over the session and proposes changes to the agent's environment, not the code. A mechanical mistake becomes an automated check, a judgement call becomes a coding standard for `zae:review`, and a file that was hard to find gets a navigation pointer. Run it in the session it looks back on, before `/clear`; after that, give it that session's log.
+7. **Close.** `zae:close-spec` (u), once the spec's tickets are merged: evidence that each user story works in the real app, written on the spec, and the spec closed on the owner's sign-off. The milestone closes after its last spec.
 
 `zae:tdd`, `zae:review` and `zae:pr` also stand alone: a behaviour built test-first with no ticket, a review of any branch, a pull request body.
 
 ## On-ramps
 
 - **Issues piling up**: `zae:triage` (u) sorts what someone else opened through the `triage:` labels, and places each one under the spec whose story needs it, or under none.
-- **Something broken**: `zae:diagnosing-bugs` builds a command that fails on this bug before it theorises, writes the cause on the issue, then fixes it the way `implement` builds a ticket, up to a ready pull request.
+- **Something broken**: `zae:diagnosing-bugs` builds a command that fails on this bug before it theorises, writes the cause on the issue, then fixes it the way `implement` builds a ticket, up to a ready pull request. Then `zae:retro` (u), in the same session, asks what would have prevented the bug.
 
 ## Codebase and words
 
