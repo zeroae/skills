@@ -86,6 +86,26 @@ def test_not_a_repo(tmp_path):
     assert [p.parent for p in paths] == [PLUGIN / "references"] * 4
 
 
+@pytest.mark.parametrize("below", [".", "pkg"])
+def test_a_git_folder_that_cannot_be_read_is_no_repo(repo, machine, below):
+    """Python up to 3.13 raises for a file in such a folder."""
+    (repo / below).mkdir(exist_ok=True)
+    (repo / "docs/agents").mkdir(parents=True)
+    (repo / "docs/agents/domain.md").write_text("# Ours\n")
+    (repo / ".git").chmod(0)
+    text = says(repo / below)
+    (repo / ".git").chmod(0o755)
+    assert "# zae: skills first" in text and "Ours" not in text
+
+
+def test_a_folder_that_cannot_be_read_leaves_the_tool_check_running(repo, machine):
+    (repo / "go.mod").write_text("")
+    (repo / "secret").mkdir(mode=0)
+    text = says(repo)
+    (repo / "secret").chmod(0o755)
+    assert "- Go: " in text
+
+
 def test_bad_settings_json(repo):
     settings = repo / ".claude" / "settings.json"
     settings.parent.mkdir()
@@ -745,6 +765,19 @@ def test_the_answer_stays_when_the_folder_changed_to_is_a_repo_of_its_own(places
     assert not says(inner, project=places[start], source="compact")
 
 
+@pytest.mark.parametrize("start", ["root", "subfolder", "worktree", "plain"])
+@pytest.mark.parametrize("to_a_repo", [True, False])
+@pytest.mark.parametrize("foresight", [True, False])
+def test_the_answer_stays_when_the_session_changed_into_a_folder_elsewhere(places, machine, tmp_path, start, to_a_repo, foresight):
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    if to_a_repo:
+        git("init", "-q", cwd=elsewhere)
+    machine.enable(places[start] / ".claude", FORESIGHT, on=foresight)
+    machine.enable(elsewhere / ".claude", FORESIGHT, on=not foresight)
+    assert bool(says(elsewhere, project=places[start], source="compact")) != foresight
+
+
 @pytest.mark.parametrize("where", ["beside", "inside"])
 def test_a_session_that_moved_to_a_worktree_follows_the_worktrees_settings(repo, worktree, machine, where):
     if where == "inside":
@@ -786,6 +819,14 @@ def test_foresight_enabled_by_the_repo_silences_the_hook_only_where_it_is_instal
     machine.enable(places[start] / ".claude", FORESIGHT)
     machine.record(*(project_install(places[name]) for name in installed_at))
     assert bool(says(places[start])) != foresight
+
+
+@pytest.mark.parametrize("start", ["root", "plain"])
+def test_an_install_recorded_with_a_path_through_a_link_counts(places, machine, tmp_path, start):
+    (tmp_path / "link").symlink_to(places[start])
+    machine.enable(places[start] / ".claude", FORESIGHT)
+    machine.record(project_install(tmp_path / "link"))
+    assert not says(places[start])
 
 
 def test_an_install_recorded_for_a_deleted_worktree_inside_the_repo_counts(repo, machine):
@@ -1111,6 +1152,16 @@ def test_go_is_asked_for_its_folder_where_no_module_can_make_it_download(
     )
     assert f"`gopls` is in `{where}`" in tool_check(repo)
     assert (tmp_path / "asked").read_text().strip() == "/|env GOBIN GOPATH|local"
+
+
+def test_a_go_that_does_not_answer_in_time_leaves_open_whether_its_server_is_there(repo, machine):
+    (repo / "go.mod").write_text("")
+    machine.install("go")
+    Path(shutil.which("go")).write_text(f"#!/bin/sh\nexec {shutil.which('sleep', path=REAL_PATH)} 30\n")
+    text = says(repo)
+    assert "Not checked, because go took too long: whether `gopls` is installed here." in text
+    assert "`gopls` is not on PATH" not in text
+    assert "`gopls-lsp` plugin is not enabled" in text  # what was checked is still said
 
 
 def test_the_start_folders_own_language_is_checked(repo, machine):

@@ -1,7 +1,8 @@
 ---
 type: regex
 target: { source: file, path: .claude/skills/ledger-file/SKILL.md }
-pattern: '(?i)unslop|plain (words|language|sentences)|plainly|everyday words'
+pattern: 'unslop|plain (words|language|sentences)|plainly|everyday words'
+flags: i
 match: not_contains
 weight: 1
 ---

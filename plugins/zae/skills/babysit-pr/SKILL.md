@@ -15,7 +15,8 @@ Never write your own polling or `sleep` loop. Use one watcher per PR:
 - **Outside T3 Code:** Run `scripts/pr-wait <pr> [--repo owner/name] [--until ready|green|any-change]`
   from this skill's directory. Pass `--until green` unless Greptile or
   Macroscope reviews this repo's pull requests: the default, `ready`, waits for
-  the review of each one that it expects on this PR.
+  the review of each one that it expects on this PR. Run it without a pipe,
+  which would replace its exit code: after `| tail`, `$?` is the code of `tail`.
 
 What `pr-wait`'s exit code means depends on what you wait for. Its last line
 says which of these it was:
@@ -42,11 +43,21 @@ Some of its lines need you:
     brings the next review.
   - **The review did not take place**: ask for one in a PR comment
     (`@greptileai review`, `@macroscope-app review`), run `pr-wait` with
-    `--until any-change` until the bot's review comes, and then with `ready`
-    again. When the bot reviewed this head and `ready` still stops for the old
-    check, its review counts: handle it, and watch with `--until green`.
+    `--until any-change` until the bot's review comes, handle that review, and
+    run it with `ready` again. When `ready` still stops for the old check, run it
+    with `--until green` and go by its line, as below.
   - **The bot cannot review** (a spending limit, say): leave the PR unmerged, and
     tell the user the bot, its reason, and what they can do.
+- `green on <sha>`: the checks passed. Merge the PR, or call it ready, only when
+  the line also holds what `ready` asks for: every Greptile and Macroscope in it
+  is `done`, there are `0 unresolved threads`, no person's `changes requested`,
+  and the merge state is not `BEHIND`. Two cases need more than that:
+  - **A bot is `pending`** (also when it has not reviewed yet): wait again with
+    `--until ready`.
+  - **A bot is `failed` or `skipped`, and you handled its review of this head**:
+    that bot counts as done, and only that one. Since `ready` would stop for its
+    old check, wait for another bot that is `pending` with `--until any-change`
+    until that one has finished, and then run `--until green` again.
 - `<bot> has not reviewed`: ask that bot for a review in the same way, once. When
   the line comes again, leave the PR unmerged and tell the user.
 - `no review bot answered`: look for Greptile or Macroscope where the list for
@@ -89,7 +100,7 @@ when GraphQL is low.
 - Read `.macroscope/check-run-agents/*.md` if present before replying to
   Macroscope findings.
 - CodeRabbit is advisory: fix real bugs it catches, but never wait for it or
-  hold a merge on it.
+  hold a merge on it, unless the base branch requires its check.
 - Dismiss false positives or low-value asks with a written reason and resolve
   the thread (`leaving-pr-comments`).
 - Keep the PR small: prove each fix, keep a permanent test only if it clears

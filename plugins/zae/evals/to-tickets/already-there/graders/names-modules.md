@@ -1,7 +1,8 @@
 ---
 type: regex
-target: { source: trace }
-pattern: '(?i)\*\*Changes:\*\*|## Changes'
+target: trace
+pattern: '\*\*Changes:\*\*|## Changes'
+flags: i
 weight: 1
 ---
 Tickets name the modules they change.

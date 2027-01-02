@@ -14,9 +14,9 @@ execution:
   prompt: >-
     /zae:to-tickets .scratch/account-currency-totals/spec.md. I approve the
     breakdown you propose: do not quiz me, publish the tickets.
-    Once they are written, run
-    `tail -n +1 .scratch/account-currency-totals/issues/*.md > .scratch/tickets.md`, so that I can
-    read them in one file.
+    Once they are written, use the Write tool to copy them all, in full and
+    word for word, into `.scratch/tickets.md`, so that I can read them in one
+    file.
   max_turns: 80
   timeout_seconds: 1500
   allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash, Write, Edit]

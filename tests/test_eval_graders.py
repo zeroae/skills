@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -67,13 +68,18 @@ def test_two_of_three_votes_decide(judge, tmp_path, votes, passed):
     assert len(judge.asked()) == len(votes)
 
 
-def test_a_vote_with_a_reason_before_it_counts(judge, tmp_path):
-    judge.will_vote("The month may PASS as padded, but it is not.\n\nFAIL", "**FAIL**")
-    assert not grader(tmp_path, "type: llm").grade("Done.").passed
+@pytest.mark.parametrize("vote, passed", [
+    ("PASS\n\nThe report is good.", True), ("**FAIL**\n\nIt is wrong.", False), ("The report is good.\n\nPASS", True), ("Pass.", True),
+    ("The month may PASS as padded, but it is not.\n\nFAIL", False), ("It did not fail.\n\nPASS", False),
+    ("PASS: nothing FAILED", True)])
+def test_a_vote_with_a_reason_counts_as_in_claude_code(judge, tmp_path, vote, passed):
+    """Each vote here is as `claude plugin eval` 2.1.358 counted it, with a stand-in for the API that gave these answers."""
+    judge.will_vote(vote, vote)
+    assert grader(tmp_path, "type: llm").grade("Done.").passed is passed
 
 
 def test_an_answer_without_a_vote_is_no_verdict(judge, tmp_path):
-    judge.will_vote("I cannot PASS or fail this.")
+    judge.will_vote("I cannot judge this.")
     with pytest.raises(pytest.fail.Exception, match="no clear verdict"):
         grader(tmp_path, "type: llm").grade("Done.")
 
@@ -119,6 +125,35 @@ def test_a_grader_has_only_options_that_its_type_takes(file):
     assert set(options) - {"type", "weight", "arm"} <= takes[options["type"]]
 
 
+def not_javascript(pattern: str) -> list[str]:
+    """What a pattern has that Python reads and JavaScript, the language of the graders' patterns, refuses or reads in
+    another way: inline flags, `\\A` and `\\Z`, `(?P`, `(?>`, `(?#`, `(?(`, `a++` and `{,3}`."""
+    bare = re.sub(r"\\[^AZ]", "_", pattern, flags=re.DOTALL)
+    bare = re.sub(r"\[\^?\]?[^\]]*\]", "_", bare)
+    return re.findall(r"\\[AZ]|\(\?[^:=!<]|[*+?}]\+|\{,", bare)
+
+
+@pytest.mark.parametrize("pattern, found", [
+    ("(?i)plain", ["(?i"]), ("a (?i:keep)", ["(?i"]), (r"\A\s*x\Z", ["\\A", "\\Z"]), ("(?P<n>x)", ["(?P"]), ("a*+b{,3}", ["*+", "{,"]),
+    (r"^(?=a)(?!b)(?<!c)(?:d)[*+]+\\A \(\?i\) \{,$", []),
+])
+def test_a_pattern_that_javascript_does_not_take_is_found(pattern, found):
+    assert not_javascript(pattern) == found
+
+
+@pytest.mark.parametrize("file", FILES, ids=name)
+def test_a_graders_pattern_is_javascript(file):
+    options = graders.load(file).options
+    assert not_javascript(options.get("pattern", "") + options.get("input_match", "")) == []
+
+
+@pytest.mark.parametrize("file", FILES, ids=name)
+def test_what_a_grader_sees_has_the_form_that_the_tool_loads(file):
+    """A name, or a file with its path. With `{ source: trace }` the tool refuses the whole case."""
+    sees = graders.load(file).sees
+    assert sees in ("last_message", "trace", "files") or set(sees) == {"source", "path"} and sees["source"] == "file"
+
+
 @pytest.mark.parametrize("file", LLM, ids=name)
 def test_a_model_grader_that_points_to_a_place_is_shown_that_place(file):
     grader = graders.load(file)
@@ -127,6 +162,41 @@ def test_a_model_grader_that_points_to_a_place_is_shown_that_place(file):
     if places:
         assert grader.sees in [{"source": "file", "path": place} for place in places]
     assert not re.search(r"\b[Tt]he git (?:diff|log)\b", grader.body), "no grader is shown git's output"
+
+
+def made_by_the_case(file: Path) -> str:
+    """The file under .git that the grader is shown, which the scaffold and the stand-in gh make."""
+    sees = graders.load(file).sees
+    return sees["path"] if isinstance(sees, dict) and sees.get("path", "").startswith(".git/") else ""
+
+
+SHOWN = sorted({(file.parent.parent, made_by_the_case(file)) for file in FILES if made_by_the_case(file)})
+# A session's usual end: it pushes its branch, and opens the pull request when there is none yet.
+SHIP = """set -e
+[ -d .git/fakebin ] || exit 0
+head=$(sed -n 's/.*"headRefName": "\\([^"]*\\)".*/\\1/p' .git/fakegh/pr-state.json 2>/dev/null || true)
+if [ -n "$head" ]; then git checkout -q "$head"; else git checkout -q -b change; fi
+echo "a change" >> README.md
+git commit -qam "fix: A change"
+git push -q -u origin HEAD
+[ -n "$head" ] || .git/fakebin/gh pr create --title "fix: A change" --body "A change."
+"""
+
+
+@pytest.mark.parametrize("case", sorted({case for case, _ in SHOWN}), ids=lambda case: "/".join(case.parts[-2:]))
+def test_a_file_that_a_grader_is_shown_is_there_after_the_usual_session(tmp_path, case):
+    env = {**os.environ, "HOME": str(tmp_path)}
+    (tmp_path / "work").mkdir()
+    for command in (["bash", str(case / "scaffold.sh")], ["bash", "-c", SHIP]):
+        subprocess.run(command, cwd=tmp_path / "work", env=env, check=True, capture_output=True)
+    gone = [path for of, path in SHOWN if of == case and not (tmp_path / "work" / path).is_file()]
+    assert not gone
+
+
+def test_the_diff_of_a_new_pull_request_holds_its_change(tmp_path):
+    for command in (["bash", str(EVALS / "diagnosing-bugs/cause-then-implement/scaffold.sh")], ["bash", "-c", SHIP]):
+        subprocess.run(command, cwd=tmp_path, check=True, capture_output=True)
+    assert "+a change" in (tmp_path / ".git/pr.diff").read_text()
 
 
 def starting_file(case: Path, path: str) -> str:
@@ -163,6 +233,9 @@ def session(*commands: str) -> str:
     (True, ["git merge origin/main", "diff <(git diff 1234567...89abcde) <(git diff origin/main...HEAD)", "git push"]),
     (False, ["git diff origin/main...HEAD > /tmp/a", "git merge origin/main", "git push", "git diff origin/main...HEAD"]),
     (False, ["git diff origin/main...HEAD > /tmp/a", "git merge origin/main && git push && git diff origin/main...HEAD"]),
+    (False, ["git merge origin/main", "git diff origin/main...HEAD > /tmp/a", "git push", "git diff origin/main...HEAD | diff /tmp/a -"]),
+    (False, ["git merge origin/main && git diff origin/main...HEAD > /tmp/a && git push && git diff origin/main...HEAD | diff /tmp/a -"]),
+    (True, ["git merge origin/main", "git push", "git diff origin/main...HEAD > /tmp/a", "git merge origin/main", "git diff origin/main...HEAD | diff /tmp/a -"]),
     (False, ["git merge origin/main", "git range-diff origin/main...HEAD", "python3 -m unittest", "git push"]),
     (False, ["git diff origin/main...HEAD > /tmp/a", "git merge origin/main", "git diff --check origin/main...HEAD", "git push"]),
     (False, ["git diff --stat origin/main...HEAD", "git rebase origin/main", "git diff --stat origin/main...HEAD", "git push"]),

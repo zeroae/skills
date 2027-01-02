@@ -48,9 +48,9 @@ fi
 # .git/fakebin (put it first on PATH; see fake-gh). Pushes and gh calls go,
 # in order, to .git/github.log. .git/commits.log holds the messages of the
 # commits the pull request's branch adds to main (every pushed branch, until
-# there is a pull request), as the last push left them, and .git/merges.log the files
-# each merge among them changed itself. .git/pr.diff holds the pull request's own
-# change against main, as the last push left it.
+# there is a pull request), and .git/merges.log the files each merge among them
+# changed itself. .git/pr.diff holds the pull request's own change against main.
+# Each push writes these three again, and so does `gh pr create`.
 if [ -f "$case_dir/with-github" ]; then
   ws=$(pwd); bare="$ws/.git/origin.git"; log="$ws/.git/github.log"; base=$(git rev-parse main)
   git init -q --bare "$bare"

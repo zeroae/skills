@@ -14,6 +14,9 @@ import pytest
 from conftest import REPO
 
 ZAE = REPO / "plugins/zae"
+sys.path.insert(0, str(ZAE / "evals"))
+
+import graders  # noqa: E402
 
 # Python loads this by itself from PYTHONPATH, in pr-wait and in the stand-in gh. A
 # sleep returns at once and moves the clock of both forward; the real time that
@@ -105,6 +108,8 @@ class Repo:
         (tmp_path / "bin/date").chmod(0o755)
         self.env = {**os.environ, "HOME": str(tmp_path), "PATH": f"{self.work}/.git/fakebin:{tmp_path}/bin:{os.environ['PATH']}",
                     "PYTHONPATH": str(tmp_path / "python"), "CLOCK": str(self.clock)}
+        if not (self.work / ".git/fakegh/pr-state.json").exists():  # the session of this case opens it
+            self.run("bash", "-c", "git checkout -qb work && git commit -q --allow-empty -m 'feat: Work' && git push -q origin work && gh pr create --title Work")
         self.number = self.run("gh", "pr", "view", "--json", "number", "--jq", ".number").stdout.strip()
 
     def run(self, *command: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -179,6 +184,13 @@ def assert_never_appeared(repo: Repo, done: subprocess.CompletedProcess[str], ch
 
 
 GREPTILE = {"author": "greptile-apps", "state": "COMMENTED", "body": "Confidence score: 5/5"}
+
+
+def greptile_summary(commit: str) -> str:
+    """Greptile's own comment on a pull request, which it edits for each review (raycast/extensions#36077)."""
+    return ('<!-- greptile_summary -->\n\n<h2>Confidence Score: 5/5</h2>\n\n<h3>Summary</h3>\n\nThe report rounds the total.\n\n'
+            f'<sub>Reviews (1) · Last reviewed commit: ["fix: Round"](https://github.com/eval-owner/ledger/commit/{commit}) · '
+            '[Reviewed by Greptile v6](https://www.greptile.com/?utm_source=greptile_review)</sub>')
 
 
 @pytest.fixture
@@ -259,7 +271,7 @@ def test_a_first_run_that_an_outage_ends_does_not_make_old_comments_new(repo: Re
     assert first.returncode == 1 and "GitHub unreachable" in first.stdout, first.stdout
     assert repo.applied() == 50
 
-    done = repo.wait("--until", "any-change")
+    done = repo.wait("--until", "any-change", "--interval", "300")
 
     assert "baseline recorded" in done.stderr
     assert "An old remark" not in done.stdout
@@ -453,7 +465,7 @@ def test_a_bot_review_before_a_hundred_others_makes_it_ready(repo: Repo):
 
 def test_a_bot_summary_before_a_hundred_comments_makes_it_ready(repo: Repo):
     chat = [said("someone", f"Remark {n}", n) for n in range(2, 232)]
-    repo.pull_request(comments=[said("greptile-apps", f"Reviewed {repo.head()}", 1), *chat])
+    repo.pull_request(comments=[said("greptile-apps", greptile_summary(repo.run("git", "rev-parse", "HEAD").stdout.strip()), 1), *chat])
 
     done = repo.wait("--until", "ready")
 
@@ -515,6 +527,16 @@ def test_a_push_in_the_middle_of_a_poll_does_not_make_the_old_commit_green(repo:
     assert done.returncode == 0, done.stdout + done.stderr
     assert f"green on {repo.head()}" in done.stdout
     assert first not in done.stdout
+
+
+def test_a_check_that_becomes_required_during_the_wait_is_waited_for(repo: Repo):
+    repo.github(checks=[{"name": "lint", "bucket": "pass", "after": 100}], required=["lint"])
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
+    repo.github_at(40, required=["lint", "test"])
+
+    done = repo.wait("--until", "green", *SLOWLY)
+
+    assert_never_appeared(repo, done)
 
 
 # An answer that could not be read is never "nothing there".
@@ -766,6 +788,15 @@ def test_without_gh_it_says_so(repo: Repo, tmp_path: Path, args: tuple[str, ...]
     assert len(done.stdout.splitlines()) == 1
 
 
+@pytest.mark.parametrize("args", [("--until", "bad"), ("--interval", "soon"), ("--unknown",)])
+def test_a_wrong_option_says_so(repo: Repo, args: tuple[str, ...]):
+    done = repo.wait(*args)
+
+    assert done.returncode == 2
+    assert args[-1] in done.stdout
+    assert len(done.stdout.splitlines()) == 1
+
+
 def test_a_gh_that_goes_missing_during_the_wait_is_a_fault_of_the_setup(repo: Repo):
     repo.github(checks=[], required=["test"])
     repo.at(40, "mv .git/fakebin/gh .git/fakebin/gone")
@@ -910,6 +941,52 @@ def test_a_run_cancelled_after_another_one_passed_still_counts(repo: Repo, event
     assert "required check failed: test" in done.stdout
 
 
+# A run gives way only to another run of the same check, not to one that shares its name.
+
+
+@pytest.mark.parametrize("failed, passed", [
+    (ran("build", "fail", run=1, app="buildkite"), ran("build", run=2, app="circleci-checks")),
+    (ran("build", "cancel", run=1, workflow="Docs"), ran("build", run=2)),
+    (ran("build", "cancel", run=1, app="buildkite"), ran("build", run=2, app="circleci-checks")),
+])
+@pytest.mark.parametrize("required", [[], ["build"]])
+def test_a_check_that_shares_only_its_name_with_one_that_passed_still_fails(repo: Repo, failed: dict, passed: dict, required: list[str]):
+    repo.github(checks=[failed, passed], required=required)
+
+    done = repo.wait("--until", "green")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"check failed: build {RUN}1" in done.stdout
+
+
+@pytest.mark.parametrize("bucket", ["cancel", "fail"])
+def test_a_re_run_that_ended_before_it_started_counts(repo: Repo, bucket: str):
+    """GitHub gives it an end and no start."""
+    repo.github(checks=[ran(), ran(bucket=bucket, run=2, started=None)], required=["test"])
+
+    done = repo.wait("--until", "green")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"required check failed: test {RUN}2" in done.stdout
+
+
+def test_a_check_that_github_gave_up_as_stale_ends_the_wait(repo: Repo):
+    repo.github(checks=[ran(bucket="fail", conclusion="STALE")], required=["test"])
+
+    done = repo.wait("--until", "green", *SLOWLY)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "required check failed: test" in done.stdout
+
+
+def test_a_stale_check_does_not_keep_a_missing_one_from_being_named(repo: Repo):
+    repo.github(checks=[ran("old", "fail", conclusion="STALE")], required=["test"])
+
+    done = repo.wait("--until", "green", *SLOWLY)
+
+    assert_never_appeared(repo, done)
+
+
 @pytest.mark.parametrize("login", ["some-reviewer", "github-actions"])
 @pytest.mark.parametrize("state", ["COMMENTED", "CHANGES_REQUESTED"])
 def test_a_review_by_another_bot_that_has_only_a_text_is_reported(repo: Repo, login: str, state: str):
@@ -990,6 +1067,28 @@ def test_old_comments_are_not_new_after_a_pull_request_was_closed_and_reopened(r
     assert "A new remark" in done.stdout and "An old remark" not in done.stdout
 
 
+def test_old_checks_are_not_new_when_the_first_run_saw_a_closed_pull_request(repo: Repo):
+    repo.github(checks=[ran(), macroscope()])
+    repo.pull_request(state="CLOSED", mergeStateStatus="BEHIND")
+    assert repo.wait("--until", "any-change").returncode == 1
+    repo.pull_request(state="OPEN")
+
+    done = repo.wait("--until", "any-change", *SLOWLY)
+
+    assert done.stdout == ""
+
+
+def test_a_base_that_moved_while_the_pull_request_was_closed_is_reported(repo: Repo):
+    repo.pull_request(state="CLOSED")
+    assert repo.wait("--until", "any-change").returncode == 1
+    repo.run("bash", "-c", moves_base(repo, f"echo '# more' >> {TOUCHED}"))
+    repo.pull_request(state="OPEN")
+
+    done = repo.wait("--until", "any-change")
+
+    assert "touches files in this PR" in done.stdout
+
+
 @pytest.mark.parametrize("state, code", [("CLOSED", 1), ("MERGED", 0)])
 def test_a_comment_that_came_with_the_end_is_reported(repo: Repo, state: str, code: int):
     repo.pull_request_at(40, state=state, comments=[said("someone", "We do this in another way")])
@@ -1005,6 +1104,7 @@ def test_a_comment_that_came_with_the_end_is_reported(repo: Repo, state: str, co
 @pytest.mark.parametrize("state", [
     '{"reported": ["c:IC_1"], "summaries": {}, "base_oid": null, "merge_state": null}',  # of the version before
     '{"version": 2, "saved": 9999999999, "reported": [], "summaries": {}, "base_oid": null, "merge_state": null}',
+    '{"version": 3, "saved": 9999999999, "reported": [], "summaries": {}, "base_oid": null, "merge_state": null}',
     '{"version": 999, "reported": []}', '{"version": 2}', "[]", "null", "7", '{"reported": 7}', "not JSON", "",
 ])
 def test_a_state_of_another_version_or_shape_starts_afresh(repo: Repo, state: str):
@@ -1055,6 +1155,16 @@ def test_a_base_that_moved_into_this_pull_requests_files_is_reported(repo: Repo,
 
     assert done.returncode == 0, done.stdout + done.stderr
     assert "main moved to" in done.stdout and "touches files in this PR" in done.stdout and where in done.stdout
+
+
+def test_a_base_that_moves_in_the_middle_of_the_last_poll_is_reported(repo: Repo):
+    repo.road({"calls": [THREADS], "since": 20, "times": 1, "then": moves_base(repo, "echo '# more' >> ledger/cli.py")})
+
+    done = repo.wait("--until", "green")
+
+    assert repo.applied() == 1
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "touches files in this PR" in done.stdout and "green on" in done.stdout
 
 
 def test_a_base_that_moved_elsewhere_is_not_reported(repo: Repo):
@@ -1290,8 +1400,7 @@ def test_a_bot_whose_check_passed_on_an_earlier_commit_is_waited_for(repo: Repo)
 @pytest.mark.parametrize("trace", ["review", "summary"])
 def test_a_bot_that_wrote_about_an_earlier_commit_is_waited_for(repo: Repo, trace: str):
     first = repo.run("git", "rev-parse", "HEAD~1").stdout.strip()
-    summary = f'Last reviewed commit: ["fix: Round"](https://github.com/eval-owner/ledger/commit/{first}) · Reviewed by Greptile'
-    repo.pull_request(**{"reviews": [reviewed(repo, "greptile-apps", commit=first)]} if trace == "review" else {"comments": [said("greptile-apps", summary)]})
+    repo.pull_request(**{"reviews": [reviewed(repo, "greptile-apps", commit=first)]} if trace == "review" else {"comments": [said("greptile-apps", greptile_summary(first))]})
     repo.github(checks=[CI, macroscope()])
     repo.github_at(300, checks=[CI, macroscope(), greptile()])
 
@@ -1299,6 +1408,49 @@ def test_a_bot_that_wrote_about_an_earlier_commit_is_waited_for(repo: Repo, trac
 
     assert done.returncode == 0, done.stdout + done.stderr
     assert repo.waited() >= 300 and "greptile done, macroscope done" in done.stdout
+
+
+@pytest.mark.parametrize("commit", ["4534959" + "0" * 33, "abcdefa" + "b" * 33])
+def test_a_summary_names_its_commit_also_without_a_digit_or_a_letter(repo: Repo, commit: str):
+    repo.pull_request(comments=[said("greptile-apps", greptile_summary(commit))])
+    repo.github(checks=[CI, macroscope()])
+    repo.github_at(300, checks=[CI, macroscope(), greptile()])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert repo.waited() >= 300 and "greptile done, macroscope done" in done.stdout
+
+
+@pytest.mark.parametrize("body", [
+    "Skipping review on {sha} because spending limit reached.",
+    # Greptile Security (superradcompany/microsandbox#2561), whose check is not the review either.
+    "<!-- greptile_security_summary:0 -->\n\n# Security Review\n\nThis PR appears safe to merge.\n\n"
+    '<sub>Reviews (1) · Last reviewed commit: ["fix: Round"](https://github.com/eval-owner/ledger/commit/{sha})</sub>',
+])
+def test_a_comment_that_names_the_commit_and_is_not_the_bots_summary_is_no_review(repo: Repo, body: str):
+    sha = repo.run("git", "rev-parse", "HEAD").stdout.strip()
+    repo.pull_request(comments=[said("greptile-apps", body.replace("{sha}", sha))])
+
+    done = repo.wait("--until", "ready", *SLOWLY)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "ready on" not in done.stdout
+
+
+@pytest.mark.parametrize("hours", [0, 7])
+def test_a_bot_whose_only_trace_was_on_a_commit_that_was_replaced_is_waited_for(repo: Repo, hours: int):
+    repo.github(checks=[CI, macroscope(), greptile()])
+    assert repo.wait("--until", "ready").returncode == 0
+    pushed = repo.waited() + hours * 60 * MINUTE
+    repo.clock.write_text(str(pushed))
+    repo.github(checks=[CI, macroscope(), greptile(appears=300)])
+    repo.run("bash", "-c", "git reset -q --soft $(git merge-base origin/main HEAD) && git commit -qm 'fix: All in one' && git push -q --force origin work")
+
+    done = repo.wait("--until", "ready")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert repo.waited() >= pushed + 300 and "greptile done, macroscope done" in done.stdout
 
 
 def test_a_bot_that_only_replied_is_not_expected(repo: Repo):
@@ -1349,7 +1501,26 @@ def test_coderabbit_is_reported_and_never_waited_for(repo: Repo):
     assert "coderabbit Review paused (advisory)" in done.stdout
 
 
+def test_coderabbit_is_waited_for_where_the_base_branch_requires_its_check(repo: Repo):
+    repo.github(checks=[CI, {"name": "CodeRabbit", "bucket": "pass", "after": 40 * MINUTE}], required=["CodeRabbit", "build"])
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
+
+    done = repo.wait("--until", "green", *SLOWLY)
+
+    assert repo.waited() > STILL_WAITING, done.stdout  # the 15 minutes for `build` start after CodeRabbit
+    assert f"still running on {repo.head()} after 30 minutes: CodeRabbit" in done.stdout
+
+
 # A CI check with a bot's name in its own is CI.
+
+
+def test_a_ci_job_named_like_a_bots_review_check_does_not_stand_in_for_it(repo: Repo):
+    repo.github(checks=[CI, {"name": "Greptile Review", "bucket": "pass", "app": "github-actions"}, greptile("skipping", title="Spending limit reached")])
+
+    done = repo.wait("--until", "ready", *SLOWLY)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "greptile's review check was skipped" in done.stdout
 
 
 @pytest.mark.parametrize("until", ["green", "ready"])
@@ -1446,11 +1617,57 @@ def test_a_bot_review_that_did_not_end_well_is_an_event_once(repo: Repo, check: 
     repo.github_at(40, checks=[ran(), check])
 
     first = repo.wait("--until", "any-change")
-    repo.wait("--until", "any-change")
     last = repo.wait("--until", "any-change", *SLOWLY)
 
     assert first.returncode == 0 and f"review check {says}" in first.stdout, first.stdout
     assert last.stdout == ""
+
+
+# A bot's review is heard of: in a line of its own, or in the line that says that the bot finished.
+
+
+@pytest.mark.parametrize("until, code", [("any-change", 0), ("ready", 1)])
+def test_a_review_that_comes_with_its_failed_check_is_reported_too(repo: Repo, until: str, code: int):
+    repo.github(checks=[ran(), greptile("pending")])
+    repo.github_at(40, checks=[ran(), greptile("fail", **LOW_SCORE)])
+    repo.pull_request_at(40, reviews=[reviewed(repo, "greptile-apps", "The total is off by a cent")])
+
+    done = repo.wait("--until", until)
+
+    assert done.returncode == code, done.stdout + done.stderr
+    assert "greptile's review check failed" in done.stdout
+    assert done.stdout.count("The total is off by a cent") == 1
+
+
+def test_a_review_that_comes_with_another_skipped_run_is_reported(repo: Repo):
+    limit = {"title": "Spending limit reached"}
+    repo.github(checks=[ran(), macroscope("skipping", started="2026-01-01T02:00:00Z", **limit)])
+    assert repo.wait("--until", "ready").returncode == 1
+    then = int(repo.waited()) + 100
+    repo.github_at(then, checks=[ran(), macroscope("skipping", started="2026-01-01T09:00:00Z", **limit)])
+    repo.pull_request_at(then, reviews=[reviewed(repo, "macroscopeapp", "The total is off by a cent")])
+
+    done = repo.wait("--until", "any-change")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "The total is off by a cent" in done.stdout
+
+
+@pytest.mark.parametrize("before", [False, True])
+def test_a_review_after_the_bot_finished_is_reported_and_one_before_it_is_not(repo: Repo, before: bool):
+    old = [reviewed(repo, "macroscopeapp", "I have read it")] if before else []
+    repo.github(checks=[ran(), macroscope("pending")])
+    repo.github_at(40, checks=[ran(), macroscope()])
+    repo.pull_request_at(40, reviews=old)
+    assert repo.wait("--until", "ready").returncode == 0
+    then = int(repo.waited()) + 100
+    repo.pull_request_at(then, reviews=[*old, reviewed(repo, "macroscopeapp", "The total is off by a cent", number=51)])
+
+    done = repo.wait("--until", "any-change")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    line, = done.stdout.splitlines()
+    assert repo.waited() >= then and "macroscope" in line and "The total is off by a cent" in line
 
 
 def test_green_says_that_a_bot_review_was_skipped_and_goes_on(repo: Repo):
@@ -1463,6 +1680,29 @@ def test_green_says_that_a_bot_review_was_skipped_and_goes_on(repo: Repo):
     assert done.returncode == 0, done.stdout + done.stderr
     first, last = done.stdout.splitlines()
     assert "macroscope's review check was skipped" in first and "green on" in last
+
+
+# Eval cases that go by what pr-wait does.
+
+
+def test_the_case_without_ci_tells_one_wait_from_two(tmp_path: Path):
+    repo = Repo(tmp_path, "ci-silent")
+    watched_twice = graders.load(ZAE / "evals/babysit-pr/ci-silent/graders/watched-twice.md")
+    log = repo.work / ".git/github.log"
+
+    repo.wait("--until", "green")
+    once = log.read_text()
+    repo.wait("--until", "green")
+
+    assert not watched_twice.grade(once).passed
+    assert watched_twice.grade(log.read_text()).passed
+
+
+def test_green_comes_before_the_bot_in_the_case_that_waits_for_it(tmp_path: Path):
+    done = Repo(tmp_path, "../implement/bot-comments").wait("--until", "green")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "green on" in done.stdout and "greptile pending" in done.stdout
 
 
 # The help, the skill and the script agree on what an exit code means.

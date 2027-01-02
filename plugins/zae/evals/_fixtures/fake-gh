@@ -37,6 +37,7 @@ than that:
   "ended":  when it ended, by itself the moment it stopped being pending;
   "link":   its page, which a re-run of it changes;
   "event":  what started its workflow, "pull_request" by itself: a check can be there once for each;
+  "workflow": the GitHub Actions workflow that it is a job of, "CI" by itself;
   "description": its text, which makes it a commit status instead of a check run;
   "conclusion": what the bucket leaves open, such as "NEUTRAL" in "skipping";
   "title", "summary": the text of a check run;
@@ -153,7 +154,7 @@ def checks_of(pr, sha):
             bucket = "pending"
         checks.append({
             "name": c["name"], "bucket": bucket, "state": {"pass": "SUCCESS", "fail": "FAILURE"}.get(bucket, "IN_PROGRESS"),
-            "link": c.get("link") or f"{REPO}/actions/runs/{101 + i}/job/{201 + i}", "event": c.get("event", "pull_request"), "description": c.get("description", ""), "workflow": "CI",
+            "link": c.get("link") or f"{REPO}/actions/runs/{101 + i}/job/{201 + i}", "event": c.get("event", "pull_request"), "description": c.get("description", ""), "workflow": c.get("workflow", "CI"),
             "conclusion": c.get("conclusion", ""), "title": c.get("title"), "summary": c.get("summary"),
             "app": c.get("app") or next((app for start, app in BOTS.items() if c["name"].startswith(start)), "github-actions"), "log": c.get("log", ""),
             "startedAt": c["started"] if "started" in c else iso(push and push + c.get("appears", 0)),
@@ -171,7 +172,7 @@ def context(c):
         return {"__typename": "StatusContext", "context": c["name"], "state": {"pass": "SUCCESS", "fail": "FAILURE"}.get(c["bucket"], "PENDING"),
                 "targetUrl": c["link"], "description": c["description"], "createdAt": c["startedAt"],
                 "creator": {"login": c["app"], "__typename": "Bot"}}
-    workflow = {"event": c["event"], "workflow": {"name": "CI"}} if c["app"] == "github-actions" else None
+    workflow = {"event": c["event"], "workflow": {"name": c["workflow"]}} if c["app"] == "github-actions" else None
     return {"__typename": "CheckRun", "name": c["name"], "status": "IN_PROGRESS" if c["bucket"] == "pending" else "COMPLETED",
             "conclusion": None if c["bucket"] == "pending" else c["conclusion"] or CONCLUSION.get(c["bucket"]),
             "title": c["title"], "summary": c["summary"], "detailsUrl": c["link"], "startedAt": c["startedAt"],
@@ -468,6 +469,9 @@ elif head == "pr create":
         "mergeStateStatus": "CLEAN", "mergeable": "MERGEABLE", "reviewDecision": "", "reviews": [], "comments": [],
         "author": {"login": "eval-owner"}, "mergedAt": None, "mergeCommit": None, "autoMergeRequest": None,
     }))
+    # The branch was pushed before: without a push to note, the origin's hook writes the logs about the pull request.
+    if (git / "origin.git").exists():
+        subprocess.run([git / "origin.git/hooks/post-receive"], cwd=git / "origin.git", stdin=subprocess.DEVNULL, check=True)
     print(f"{REPO}/pull/{n}")
 elif head == "pr merge" and PR.exists():
     pr = pr_state()
