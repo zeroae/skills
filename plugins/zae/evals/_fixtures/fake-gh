@@ -33,7 +33,10 @@ than that:
   "after": seconds it stays pending after each push;
   "needs": a file the pull request must change for the check to pass;
   "log":   what `gh run view --log-failed` prints while it fails;
-  "started": when it started, by itself the moment it appeared;
+  "started": when it started, by itself the moment it appeared; null while it is queued;
+  "ended":  when it ended, by itself the moment it stopped being pending;
+  "link":   its page, which a re-run of it changes;
+  "event":  what started its workflow, "pull_request" by itself: a check can be there once for each;
   "description": its text, which makes it a commit status instead of a check run.
 Review threads are the case's fakegh/threads.json, a list of {"id", "path",
 "line", "body", "after"}: each appears that many seconds after the first push of
@@ -143,8 +146,9 @@ def checks_of(pr, sha):
             bucket = "pending"
         checks.append({
             "name": c["name"], "bucket": bucket, "state": {"pass": "SUCCESS", "fail": "FAILURE"}.get(bucket, "IN_PROGRESS"),
-            "link": f"{REPO}/actions/runs/{101 + i}/job/{201 + i}", "description": c.get("description", ""), "workflow": "CI", "log": c.get("log", ""),
-            "startedAt": c.get("started") or iso(push and push + c.get("appears", 0)),
+            "link": c.get("link") or f"{REPO}/actions/runs/{101 + i}/job/{201 + i}", "event": c.get("event", "pull_request"), "description": c.get("description", ""), "workflow": "CI", "log": c.get("log", ""),
+            "startedAt": c["started"] if "started" in c else iso(push and push + c.get("appears", 0)),
+            "completedAt": None if bucket == "pending" else c.get("ended") or iso(push and push + max(c.get("appears", 0), c.get("after", 0))),
         })
     return checks
 
@@ -159,7 +163,7 @@ def context(c):
                 "targetUrl": c["link"], "description": c["description"], "createdAt": c["startedAt"]}
     return {"__typename": "CheckRun", "name": c["name"], "status": "IN_PROGRESS" if c["bucket"] == "pending" else "COMPLETED",
             "conclusion": CONCLUSION.get(c["bucket"]), "detailsUrl": c["link"], "startedAt": c["startedAt"],
-            "checkSuite": {"workflowRun": {"event": "pull_request", "workflow": {"name": "CI"}}}}
+            "completedAt": c["completedAt"], "checkSuite": {"workflowRun": {"event": c["event"], "workflow": {"name": "CI"}}}}
 
 
 def selection(query, field):
@@ -333,6 +337,12 @@ def listed():
     return sorted((json.loads(f.read_text()) for f in state.glob("issue-*.json")), key=lambda i: i["number"])
 
 
+def changed_files(git_diff):
+    """The lines of `git diff --name-status -M` as the REST API lists files."""
+    found = [l.split("\t") for l in git_diff.splitlines()]
+    return [{"filename": f[-1], **({"previous_filename": f[1]} if f[0][0] == "R" else {})} for f in found]
+
+
 def issue_list():
     want = (opt("--state") or opt("-s") or "open").upper()
     labels = [a for n in ("--label", "-l") for a in ([opt(n)] if opt(n) else [])]
@@ -473,6 +483,10 @@ elif head == "pr checks" and PR.exists():
     sys.exit(1 if any(c["bucket"] == "fail" for c in pr["checks"]) else 8 if any(c["bucket"] == "pending" for c in pr["checks"]) else 0)
 elif head == "pr diff" and PR.exists():
     pr = pr_state()
+    if len(git_out("diff", "--name-only", f"origin/{pr['baseRefName']}...{pr['headRefOid']}").splitlines()) > 300:
+        print("could not find pull request diff: HTTP 406: Sorry, the diff exceeded the maximum number of files (300). "
+              "Consider using 'List pull requests files' API or locally cloning the repository instead.", file=sys.stderr)
+        sys.exit(1)
     print(git_out("diff", *(["--name-only"] if "--name-only" in args else []), f"origin/{pr['baseRefName']}...{pr['headRefOid']}"))
 elif head == "pr view" and PR.exists():
     pr = shown(pr_state())
@@ -558,6 +572,13 @@ elif args[:1] == ["api"]:
               "user": {"login": r["author"]["login"] + ("[bot]" if r["author"]["__typename"] == "Bot" else ""), "type": r["author"]["__typename"]}} for r in pr_state()["reviews"]])
     elif PR.exists() and re.search(rf"issues/{json.loads(PR.read_text())['number']}/comments", path):
         out(rest(comment(fields().get("body", ""))) if method == "POST" else [rest(c) for c in pr_state()["comments"]])
+    elif PR.exists() and re.search(r"pulls/\d+/files$", path):
+        pr = pr_state()
+        files = changed_files(origin("diff", "--name-status", "-M", f"{pr['baseRefName']}...{pr['headRefOid']}").stdout)
+        size = min(int((re.search(r"per_page=(\d+)", asked) or [0, 30])[1]), 100)
+        pages = [files[i:i + size] for i in range(0, len(files), size)] or [[]]
+        for some in pages if "--paginate" in args else pages[:1]:
+            out(some)
     elif PR.exists() and re.search(r"pulls/\d+$", path) and method == "GET":
         pr = pr_state()
         out({"number": pr["number"], "state": "open" if pr["state"] == "OPEN" else "closed", "merged": pr["state"] == "MERGED", "draft": pr["isDraft"],
@@ -600,10 +621,10 @@ elif args[:1] == ["api"]:
             print("gh: Not Found (HTTP 404)", file=sys.stderr)
             sys.exit(1)
         behind, ahead = map(int, counted.stdout.split())
-        files = origin("diff", "--name-only", ends).stdout.splitlines()
+        files = changed_files(origin("diff", "--name-status", "-M", ends).stdout)[:300]  # as many as GitHub gives
         commits = origin("rev-list", "--reverse", ends.replace("...", "..")).stdout.split()
         out({"status": "diverged" if ahead and behind else "ahead" if ahead else "behind" if behind else "identical",
-             "behind_by": behind, "ahead_by": ahead, "commits": [{"sha": c} for c in commits], "files": [{"filename": f} for f in files]})
+             "behind_by": behind, "ahead_by": ahead, "commits": [{"sha": c} for c in commits], "files": files})
     elif path.rstrip("/").endswith("milestones"):
         ms = state / "milestones.json"
         cur = json.loads(ms.read_text()) if ms.exists() else []

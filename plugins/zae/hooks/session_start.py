@@ -19,10 +19,11 @@ Every host describes the session on stdin; `work_out` turns that, once, into
 the `Session` that everything else reads: its folders, why it started, and the
 one time limit for all of it.
 
-Last comes the tool check: in Claude Code, for each language, whether
-the language-server plugin is enabled and its server is on PATH, and, in a
-repo with tags, whether release notes can be made. It prints only what is
-missing, each with the command that fixes it, and installs nothing.
+Last, when a session is newly started, comes the tool check: in Claude Code,
+for each language, whether the language-server plugin is enabled and
+installed and its server will start, and, in a repo with tags, whether
+release notes can be made. It prints only what is missing, each with the
+command that fixes it or the install page, and installs nothing.
 
 Antigravity runs the hook from the plugin's folder with `--host antigravity`.
 
@@ -45,6 +46,17 @@ from typing import NamedTuple
 LIMIT_S = 8.0
 # How long the host's payload may take to arrive in full.
 PAYLOAD_S = 2.0
+# How long rustup and go may take to answer, so that the checks after them keep their time.
+RUSTUP_S = 3.0
+GO_S = 1.0
+# What `rustup which` says when the server is not there: its component is missing, or the
+# whole toolchain is. rustup 1.25 to 1.29 word it in these ways; any other error leaves open
+# whether the server would start.
+NOT_THERE = (
+    "not a file", "unknown binary", "not installed", "nonexistent rust version", "no release found",
+    "malformed manifest date",
+)
+NO_TOOLCHAIN = "no default is configured"
 OVERRIDABLE = ("issue-tracker.md", "triage-labels.md", "domain.md")
 # Each section: its title, the reference file, and zae's own one-line summary.
 SECTIONS = (
@@ -121,21 +133,44 @@ ANTIGRAVITY_RULE = (
 )
 RULES = {"claude": CLAUDE_RULE, "codex": CODEX_RULE, "antigravity": ANTIGRAVITY_RULE}
 
-# Each language: the files that mark it, at the repo root or one folder down,
-# then the plugin of `claude-plugins-official`, its server and the command
-# that installs the server (from the plugin's own README).
+
+class Language(NamedTuple):
+    name: str
+    markers: tuple[str, ...]  # the files that mark it
+    plugin: str  # of `claude-plugins-official`
+    server: str
+    command: str  # installs the server; from the plugin's own README
+    page: str  # how to install the server by other means
+
+
 LANGUAGES = (
-    ("Rust", ("Cargo.toml",), "rust-analyzer-lsp", "rust-analyzer", "rustup component add rust-analyzer"),
-    ("Python", ("pyproject.toml", "setup.py", "requirements.txt"), "pyright-lsp", "pyright-langserver",
-     "npm install -g pyright"),
-    ("TypeScript", ("tsconfig.json",), "typescript-lsp", "typescript-language-server",
-     "npm install -g typescript-language-server typescript"),
-    ("Go", ("go.mod",), "gopls-lsp", "gopls", "go install golang.org/x/tools/gopls@latest"),
+    Language(
+        "Rust", ("Cargo.toml",), "rust-analyzer-lsp", "rust-analyzer", "rustup component add rust-analyzer",
+        "https://rust-analyzer.github.io/book/installation.html",
+    ),
+    Language(
+        "Python", ("pyproject.toml", "setup.py", "requirements.txt"), "pyright-lsp", "pyright-langserver",
+        "npm install -g pyright", "https://microsoft.github.io/pyright/#/installation",
+    ),
+    Language(
+        "TypeScript", ("tsconfig.json",), "typescript-lsp", "typescript-language-server",
+        "npm install -g typescript-language-server typescript",
+        "https://github.com/typescript-language-server/typescript-language-server#installing",
+    ),
+    Language(
+        "Go", ("go.mod",), "gopls-lsp", "gopls", "go install golang.org/x/tools/gopls@latest",
+        "https://go.dev/gopls/",
+    ),
 )
+# Each of these installs git-cliff outside the system's Python, which may refuse `pip install`.
+GIT_CLIFF = (
+    "uv tool install git-cliff", "pipx install git-cliff", "brew install git-cliff", "npm install -g git-cliff",
+)
+GIT_CLIFF_PAGE = "https://git-cliff.org/docs/installation/"
 SKIPPED = ("node_modules", "vendor", "target", "dist", "build")
 TOOLS_RULE = (
-    "Tell the user about these once, in your first reply, each with its command, then carry on with the "
-    "request. Do not install them yourself."
+    "Tell the user about these once, in your first reply, each with its command or install page, then "
+    "carry on with the request. Do not install them yourself."
 )
 
 
@@ -324,15 +359,44 @@ def project_settings(session: Session) -> list[Path]:
     return [path for path in files if path.resolve() != user]
 
 
-def installed(plugin: str, session: Session) -> bool:
-    """Whether Claude Code's record has an install of plugin (`name@marketplace`) that
-    counts in this session: one for every project, or one made in this repo, from any
-    of its folders and worktrees. Outside a repo, one made in the start folder."""
+def plugin_record(name: str) -> dict:
+    """One of Claude Code's own records about plugins; empty when it cannot be read."""
     root = Path(os.environ.get("CLAUDE_CODE_PLUGIN_CACHE_DIR") or config_folder() / "plugins")
     try:
-        entries = json.loads((root / "installed_plugins.json").read_text())["plugins"].get(plugin)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        record = json.loads((root / name).read_text())
+    except (OSError, ValueError):
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
+def in_local_folder(plugin: str) -> bool:
+    """Whether plugin (`name@marketplace`) lies in a marketplace that was added from a
+    local folder. Claude Code loads it from there, without a record of an install. A
+    plugin that such a marketplace takes from elsewhere does need one."""
+    name, _, marketplace = plugin.partition("@")
+    try:
+        known = plugin_record("known_marketplaces.json")[marketplace]
+        kind, folder = known["source"]["source"], Path(known["installLocation"])
+        if kind not in ("directory", "file"):
+            return False
+        file = Path(known["source"]["path"]) if kind == "file" else folder / ".claude-plugin" / "marketplace.json"
+        catalogue = json.loads(file.read_text())
+        source = next(entry["source"] for entry in catalogue["plugins"] if entry["name"] == name)
+        bases = (folder, folder / ((catalogue.get("metadata") or {}).get("pluginRoot") or ""))
+        return isinstance(source, str) and any((base / source).is_dir() for base in bases)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration):
         return False
+
+
+def installed(plugin: str, session: Session) -> bool:
+    """Whether Claude Code has plugin (`name@marketplace`) for this session: it lies in a
+    local folder's marketplace, or the record has an install that counts here. That is
+    one for every project, or one made in this repo, from any of its folders and
+    worktrees. Outside a repo, one made in the start folder."""
+    if in_local_folder(plugin):
+        return True
+    plugins = plugin_record("installed_plugins.json").get("plugins")
+    entries = plugins.get(plugin) if isinstance(plugins, dict) else None
     for entry in entries if isinstance(entries, list) else []:
         if not isinstance(entry, dict):
             continue
@@ -392,16 +456,17 @@ def folders(repo: Path) -> list[Path]:
     return [repo, *below]
 
 
-def languages(repo: Path) -> list[tuple[str, str, str, str]]:
-    """The languages the repo is written in, each with its plugin, server and install command."""
-    where = folders(repo)
+def languages(session: Session) -> list[Language]:
+    """The languages of the start folder, of the repo's root and of the folders one level down."""
+    where = [session.start] if session.start is not None else []
+    where += folders(session.repo) if session.repo is not None else []
     found = []
-    for name, markers, plugin, server, install in LANGUAGES:
-        marked = any((folder / marker).is_file() for folder in where for marker in markers)
-        if not marked and name == "TypeScript":
+    for language in LANGUAGES:
+        marked = any((folder / marker).is_file() for folder in where for marker in language.markers)
+        if not marked and language.name == "TypeScript":
             marked = any(mentions_typescript(folder / "package.json") for folder in where)
         if marked:
-            found.append((name, plugin, server, install))
+            found.append(language)
     return found
 
 
@@ -412,10 +477,102 @@ def mentions_typescript(package_json: Path) -> bool:
         return False
 
 
-def enabled_plugins(session: Session) -> set[str]:
-    """Plugin names turned on for this session: in the user's settings, then in the project's."""
+def choices(plugin: str, session: Session) -> dict[str, object]:
+    """What the settings files say about plugin, by marketplace (`name@marketplace`): the
+    user's settings, then the project's."""
     merged = merged_plugins([config_folder() / "settings.json", *project_settings(session)])
-    return {name.split("@")[0] for name, on in merged.items() if on}
+    return {name: on for name, on in merged.items() if name.partition("@")[0] == plugin}
+
+
+def plugin_gap(plugin: str, enabled: list[str], session: Session) -> str:
+    """Why plugin is not there, with the command that fixes it; empty when it is. enabled
+    has its full names that are turned on."""
+    if any(installed(name, session) for name in enabled):
+        return ""
+    known = plugin_record("known_marketplaces.json")
+    official = f"{plugin}@claude-plugins-official"
+    name = next((name for name in enabled if name.partition("@")[2] in known), official)
+    state = "enabled and not installed" if enabled else "not enabled in your settings files"
+    return f"the `{plugin}` plugin is {state}. `/plugin install {name}`"
+
+
+def fix(commands: tuple[str, ...], page: str) -> str:
+    """The first command whose program is on this machine, else the install page."""
+    for command in commands:
+        if shutil.which(command.split()[0]):
+            return f"`{command}`"
+    return f"Install page: {page}"
+
+
+def rustup_behind(server: str) -> str | None:
+    """rustup, when server is its stand-in: a link to it, symbolic or hard, which is on
+    PATH whether or not the component is installed."""
+    beside = [str(Path(server).parent), str(Path(server).resolve().parent)]
+    for rustup in (*(shutil.which("rustup", path=folder) for folder in beside), shutil.which("rustup")):
+        if rustup and os.path.samefile(rustup, server) and Path(rustup).resolve().name.startswith("rustup"):
+            return rustup
+    return None
+
+
+def analyzer_gap(stand_in: str, rustup: str, language: Language, session: Session) -> str:
+    """What is missing behind rustup's stand-in for rust-analyzer; empty when the server is
+    there, or rustup's answer leaves it open. rustup answers for the folder it is asked
+    from, and installs a toolchain that the folder pins: here it finds no server to
+    download one from. Raises TimeoutExpired."""
+    limit = time.monotonic() + min(RUSTUP_S, session.time_left())
+    env = {**os.environ, "RUSTUP_DIST_SERVER": "file:///nonexistent/zae", "RUSTUP_AUTO_INSTALL": "0"}
+
+    def ask(*command: str) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            command, cwd=session.start, env=env, stdin=subprocess.DEVNULL, capture_output=True,
+            timeout=max(0.0, limit - time.monotonic()),
+        )
+
+    answer = ask(rustup, "which", "rust-analyzer")
+    said = answer.stderr.decode(errors="replace").lower()
+    if answer.returncode == 0 or not any(words in said for words in (*NOT_THERE, NO_TOOLCHAIN)):
+        return ""
+    # rustup 1.29 falls back to another rust-analyzer on PATH.
+    others = (shutil.which("rust-analyzer", path=folder) for folder in os.get_exec_path())
+    if any(other and not os.path.samefile(other, stand_in) for other in others):
+        if ask(stand_in, "--version").returncode == 0:
+            return ""
+    command = f"rustup default stable && {language.command}" if NO_TOOLCHAIN in said else language.command
+    return (
+        "`rust-analyzer` is not installed for the toolchain used here, and the one on PATH is only "
+        f"rustup's stand-in. {fix((command,), language.page)}"
+    )
+
+
+def go_programs(session: Session) -> Path:
+    """The folder that `go install` puts programs in. go is asked outside any module and
+    with its own version, since a module can make it download another one first. Without
+    an answer, Go's variables and its default say it."""
+    gobin, gopath = os.environ.get("GOBIN", ""), os.environ.get("GOPATH", "")
+    if go := shutil.which("go"):
+        try:
+            answer = subprocess.run(
+                [go, "env", "GOBIN", "GOPATH"], cwd=Path.home().anchor, env={**os.environ, "GOTOOLCHAIN": "local"},
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=min(GO_S, session.time_left()),
+            )
+            if answer.returncode == 0:
+                gobin, gopath = os.fsdecode(answer.stdout).splitlines()
+        except (OSError, ValueError, subprocess.SubprocessError):  # ValueError: not two lines
+            pass
+    return Path(gobin) if gobin else Path(gopath.split(os.pathsep)[0] or Path.home() / "go") / "bin"
+
+
+def server_gap(language: Language, session: Session) -> str:
+    """Why the language server will not start here, with what fixes it; empty when it will,
+    or when that is unknown. Raises TimeoutExpired when rustup gives no answer."""
+    server = language.server
+    found = shutil.which(server)
+    if found is not None:
+        rustup = rustup_behind(found) if language.name == "Rust" else None
+        return analyzer_gap(found, rustup, language, session) if rustup else ""
+    if language.name == "Go" and shutil.which(server, path=str(folder := go_programs(session))):
+        return f"`{server}` is in `{folder}`, which is not on PATH. Add that folder to `PATH`."
+    return f"`{server}` is not on PATH. {fix((language.command,), language.page)}"
 
 
 def has_tags(repo: Path, limit_s: float) -> bool | None:
@@ -430,25 +587,28 @@ def has_tags(repo: Path, limit_s: float) -> bool | None:
 
 
 def tools(session: Session) -> str:
-    """What is missing here, each with the command that fixes it, and what could not be
-    checked in time; empty when there is neither."""
-    repo = session.repo
-    if repo is None or foresight_loads(session):
+    """What is missing here, each with what fixes it, and what could not be checked in
+    time; empty when there is neither, and when the session is not a new one."""
+    if session.source not in ("", "startup") or foresight_loads(session):
         return ""
     missing, parts = [], []
-    if session.host == "claude":
-        enabled = enabled_plugins(session)
-        for name, plugin, server, install in languages(repo):
-            if plugin not in enabled:
-                missing.append(
-                    f"- {name}: the `{plugin}` plugin is not enabled. `/plugin install {plugin}@claude-plugins-official`"
-                )
-            if shutil.which(server) is None:
-                missing.append(f"- {name}: `{server}` is not on PATH. `{install}`")
-    if shutil.which("git-cliff") is None and shutil.which("uvx") is None:
-        tags = has_tags(repo, session.time_left())
+    for language in languages(session) if session.host == "claude" else []:
+        chosen = choices(language.plugin, session)
+        enabled = [name for name, on in chosen.items() if on]
+        if not enabled and False in chosen.values():  # turned off: the user does without it
+            continue
+        gaps = [plugin_gap(language.plugin, enabled, session)]
+        try:
+            gaps.append(server_gap(language, session))
+        except subprocess.TimeoutExpired:
+            parts.append(f"Not checked, because rustup took too long: whether `{language.server}` is installed here.")
+        missing += [f"- {language.name}: {gap}" for gap in gaps if gap]
+    if session.repo is not None and shutil.which("git-cliff") is None and shutil.which("uvx") is None:
+        tags = has_tags(session.repo, session.time_left())
         if tags:
-            missing.append("- Release notes: neither `git-cliff` nor `uvx` is on PATH. `pip install git-cliff`")
+            missing.append(
+                f"- Release notes: neither `git-cliff` nor `uvx` is on PATH. {fix(GIT_CLIFF, GIT_CLIFF_PAGE)}"
+            )
         if tags is None:
             parts.append("Not checked, because git took too long: whether release notes can be made here.")
     if missing:

@@ -70,7 +70,7 @@ Every skill is pinned, unchanged, unless the table says it is a fork.
 | Review | `council` | Reviews from three models of different providers, until they agree | [tstack](https://github.com/t3dotgg/tstack) |
 | Review | `receiving-code-review` | Give each review finding one of three outcomes: what the change needs is fixed, what was there before is ticketed (the issue is opened, under `origin:review`), and what is more than the ticket asks is pushed back, and not built without the user seeing the cost | [superpowers](https://github.com/obra/superpowers), forked |
 | Ship | `pr` | A pull request's body: short, the problem first, then evidence and tracking; a risk section only when the change is hard to undo or can break something outside it | [mattpocock/skills](https://github.com/mattpocock/skills), forked |
-| Ship | `babysit-pr` | Watch a pull request through CI and review bots, fixing real findings; outside T3 Code it waits for green checks, and for a review only where Greptile or Macroscope gives one. When no check appears within 60 seconds, it finds out whether CI should have run: a repo without CI counts as green, and CI that stays silent is reported to you and never merged. When the base moved, it merges the base in (or rebases a branch that has no merge commits), and compares the pull request's change before and after. A person's review that requests changes holds the merge; their request for more than the ticket asks is put to you, and a bot's is turned down | [tstack](https://github.com/t3dotgg/tstack), forked |
+| Ship | `babysit-pr` | Watch a pull request through CI and review bots, fixing real findings; outside T3 Code it waits for green checks, and for a review only where Greptile or Macroscope gives one. It names a check that still runs after 30 minutes, and stops when a required check has not appeared 15 minutes after everything else finished. When no check appears within 60 seconds, it finds out whether CI should have run: a repo without CI counts as green, and CI that stays silent is reported to you and never merged. When the base moved, it merges the base in (or rebases a branch that has no merge commits), and compares the pull request's change before and after. A person's review that requests changes holds the merge; their request for more than the ticket asks is put to you, and a bot's is turned down | [tstack](https://github.com/t3dotgg/tstack), forked |
 | Ship | `leaving-pr-comments` | Format comments posted on your behalf | [tstack](https://github.com/t3dotgg/tstack) |
 | Close | `close-spec` | After a spec's tickets merge: get evidence that each user story works in the real app, write it as a table on the spec, open a ticket for a story that fails, and close the spec (and the milestone, after its last spec) only when the owner signs off | Our own |
 | Helper | `what-now` | The map of zae's skills, from idea to a closed spec: which one to call next, and whether the user must type it | Our own, after foresight's |
@@ -120,17 +120,32 @@ stays the same when the session changes folder later, and follows it into a
 worktree it moves to. Foresight enabled in your own user settings leaves zae's
 hook on, also in your home folder. Codex and Antigravity ignore Claude settings.
 
-In Claude Code, for each language the hook finds at the repo root
-or one folder down (Rust, Python, TypeScript, Go), it checks that the
-language-server plugin of `claude-plugins-official` is enabled and that its
-server is on `PATH`. In a repo with tags, all hosts check that `git-cliff` or `uvx`
-is there for the release notes. When something is missing, the session tells
-you once, with the command that fixes it, and installs nothing. When nothing
-is missing, the hook prints nothing about tools.
+When a session is newly started, the hook also names missing tools. After `/clear`
+or a compaction it does not name them again. In Claude Code it looks for Rust,
+Python, TypeScript and Go in the folder the session started in, at the repo root
+and one folder below the root. For each one it finds, it checks two things:
+
+- **The language-server plugin** of `claude-plugins-official`, or one of the same
+  name from another marketplace, is enabled in your settings files and installed.
+  A plugin from a marketplace that you added from a local folder counts as
+  installed. With a plugin set to `false`, the hook says nothing about that
+  language.
+- **The language server** is on `PATH`. rustup puts a stand-in for `rust-analyzer`
+  there even without the component, so the hook asks rustup whether the component
+  is installed for the start folder's toolchain. This downloads nothing. When
+  rustup's answer leaves it open, the hook says nothing. When `gopls` is in the
+  folder that `go install` uses and that folder is not on `PATH`, the message says
+  to add it.
+
+In a repo with tags, all hosts check that `git-cliff` or `uvx` is there for the
+release notes. When something is missing, the session tells you once and installs
+nothing. It gives the command that fixes it when the command's program is on your
+machine, and the tool's install page otherwise. When nothing is missing, the hook
+prints nothing about tools.
 
 The hook gives its checks 8 seconds, because the host stops it after 10. When
-git is too slow for a check, the skill list still comes, with a line that names
-what was not checked.
+git or rustup is too slow for a check, the skill list still comes, with a line
+that names what was not checked.
 
 ## Scripts
 
