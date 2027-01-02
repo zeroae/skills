@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -617,3 +619,56 @@ def test_a_quick_label_check_alone_is_not_all_checks_finished(repo: Repo):
     assert done.returncode == 0, done.stdout + done.stderr
     assert f"checks finished on {repo.head()}: 2 pass" in done.stdout
     assert repo.waited() >= 200
+
+
+# A fault of the setup is no problem of the pull request.
+
+
+@pytest.mark.parametrize("args", [(), ("--repo", "eval-owner/ledger")])
+def test_without_gh_it_says_so(repo: Repo, tmp_path: Path, args: tuple[str, ...]):
+    (tmp_path / "no-gh").mkdir()
+    (tmp_path / "no-gh/python3").symlink_to(sys.executable)
+    repo.env["PATH"] = str(tmp_path / "no-gh")
+
+    done = repo.wait(*args)
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "cannot run gh" in done.stdout and "No such file" in done.stdout
+    assert len(done.stdout.splitlines()) == 1
+
+
+def test_a_gh_that_goes_missing_during_the_wait_is_a_fault_of_the_setup(repo: Repo):
+    repo.github(checks=[], required=["test"])
+    repo.at(40, "mv .git/fakebin/gh .git/fakebin/gone")
+    tools = repo.work.parent / "tools"  # a PATH without another gh
+    tools.mkdir()
+    for name in ("env", "sh", "mv", "git", "jq"):
+        (tools / name).symlink_to(str(shutil.which(name)))
+    (tools / "python3").symlink_to(sys.executable)
+    repo.env["PATH"] = f"{repo.work}/.git/fakebin:{tools}"
+
+    done = repo.wait()
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "cannot run gh" in done.stdout
+
+
+def test_a_home_that_cannot_be_written_is_a_fault_of_the_setup(repo: Repo):
+    repo.env["HOME"] = "/dev/null"
+
+    done = repo.wait()
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "cannot write its state in /dev/null/.local/state/pr-wait" in done.stdout
+    assert len(done.stdout.splitlines()) == 1
+
+
+@pytest.mark.parametrize("until", ["green", "any-change"])
+def test_a_state_that_cannot_be_saved_is_a_fault_of_the_setup(repo: Repo, until: str):
+    (repo.work.parent / f".local/state/pr-wait/eval-owner__ledger__{repo.number}.tmp").mkdir(parents=True)
+
+    done = repo.wait("--until", until)
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "cannot write its state in" in done.stdout
+    assert "green on" not in done.stdout

@@ -9,8 +9,10 @@ monitor (Claude Code's Monitor tool) wakes the agent once per real event.
 Progress and errors that do not end the run go to stderr.
 
 --until
-  green       required checks passed on the current head (every CI check when
-              the base branch requires none)
+  green       required checks passed on the current head, and GitHub knows whether
+              the branch can merge. When the base branch requires no check, every
+              CI check passed, and the first check on the head started 90 seconds
+              ago or more, because CI can register after a quick label check
   ready      green, Greptile or Macroscope reviewed the current head, and no
               review thread is unresolved (default)
   any-change  stop after the first poll that prints an event
@@ -21,8 +23,9 @@ Exit codes
      branch conflicts with its base, the PR closed, `ready` is blocked by
      unresolved threads or a BEHIND branch, no CI check appeared within 60
      seconds of this run first seeing the head (and the base branch requires
-     none), or GitHub stayed unreachable
-  2  bad arguments, unknown PR, or another pr-wait already watches this PR
+     none), GitHub stayed unreachable, or GitHub refused an answer
+  2  nothing is known about the PR: bad arguments, unknown PR, gh cannot be run,
+     the home folder cannot be written, or another pr-wait already watches this PR
 
 Events
   - a required check failed (name and link)
@@ -34,6 +37,10 @@ Events
   - the base branch moved and the new commits touch files in this PR
   - merge state became BEHIND or DIRTY
   - the PR merged or closed
+
+Each poll reads every page of every list, all for one head commit. A poll that a
+push, a new base or an error cut through counts for nothing and is done again, so
+an answer that is missing is never taken for "none".
 
 CodeRabbit is advisory: pr-wait reports it but never waits for it. Comment
 edits are never events, and top-level comments from CI and deploy bots
@@ -68,7 +75,6 @@ GATING_BOTS = ("greptile", "macroscope")
 ADVISORY_BOTS = ("coderabbit",)
 # CI and deploy bots report through checks. Their PR comments are status reports.
 STATUS_BOTS = ("github-actions", "vercel", "netlify", "railway", "cloudflare")
-STATE_DIR = Path.home() / ".local" / "state" / "pr-wait"
 # A state file older than this describes an old session. Start a fresh baseline
 # instead of replaying hours of comments as new events.
 STALE_STATE_SECONDS = 6 * 3600
@@ -200,7 +206,10 @@ def gh(args: list[str]) -> str:
     """What gh prints. Retries transient failures with backoff."""
     delay = 2
     for attempt in range(5):
-        proc = subprocess.run(["gh", *args], capture_output=True, text=True)
+        try:
+            proc = subprocess.run(["gh", *args], capture_output=True, text=True)
+        except OSError as error:
+            fail(f"cannot run gh: {error}. Install the GitHub CLI, or put it on PATH, and start again.")
         if proc.returncode == 0:
             return proc.stdout
         lines = [line.strip() for line in proc.stderr.splitlines() if line.strip()]
@@ -294,23 +303,38 @@ def parse_target(raw: str | None, repo: str | None) -> tuple[str, int]:
     return repo, pr
 
 
+def state_path(repo: str, pr: int) -> Path:
+    """The state file of a PR. Its lock lies beside it."""
+    try:
+        return Path.home() / ".local/state/pr-wait" / f"{repo.replace('/', '__')}__{pr}.json"
+    except RuntimeError as error:
+        fail(f"cannot tell where to keep its state: {error} Set HOME and start again.")
+
+
+def cannot_write(path: Path, error: OSError) -> NoReturn:
+    fail(f"cannot write its state in {path.parent}: {error}. Make that folder writable, or set HOME to one that is.")
+
+
 def lock(repo: str, pr: int) -> Any:
     """Hold a per-PR lock for the life of the process. The OS drops it on exit."""
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    handle = open(STATE_DIR / f"{repo.replace('/', '__')}__{pr}.lock", "a+")
+    path = state_path(repo, pr)
     try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        handle = open(path.with_suffix(".lock"), "a+")
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+        handle.seek(0)
+        handle.truncate()
+        handle.write(str(os.getpid()))
+        handle.flush()
+    except BlockingIOError:  # only flock raises it, so the handle is open
         handle.seek(0)
         pid = handle.read().strip() or "unknown"
         fail(
             f"pid {pid} already watches {repo}#{pr}, so this watcher exits to avoid "
             f"duplicate events. If no events reach you from it, run `kill {pid}` and start again."
         )
-    handle.seek(0)
-    handle.truncate()
-    handle.write(str(os.getpid()))
-    handle.flush()
+    except OSError as error:
+        cannot_write(path, error)
     return handle
 
 
@@ -495,6 +519,7 @@ class GitHub:
 
 def check(context: Json) -> tuple[tuple[str, ...], Json]:
     """A check run or a commit status as one shape, and what a re-run of it shares."""
+    key: tuple[str, ...]
     if context["__typename"] == "StatusContext":
         name, state, link = context["context"], context["state"], context["targetUrl"]
         key, started, description = (name,), context["createdAt"], context["description"]
@@ -514,7 +539,7 @@ class Watcher:
     def __init__(self, repo: str, pr: int, until: str, interval: int) -> None:
         self.repo, self.pr, self.until, self.interval = repo, pr, until, interval
         self.github = GitHub(repo, pr)
-        self.path = STATE_DIR / f"{repo.replace('/', '__')}__{pr}.json"
+        self.path = state_path(repo, pr)
         state = self.load()
         # First run for this PR: record what exists and report nothing.
         self.baseline = state is None
@@ -539,8 +564,11 @@ class Watcher:
     def save(self) -> None:
         self.state["reported"] = sorted(self.reported)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(self.state))
-        tmp.replace(self.path)
+        try:
+            tmp.write_text(json.dumps(self.state))
+            tmp.replace(self.path)
+        except OSError as error:
+            cannot_write(self.path, error)
 
     def say(self, line: str) -> None:
         if line not in self.printed:
@@ -557,17 +585,17 @@ class Watcher:
             self.say(line)
 
     def finish(self, code: int, lines: Sequence[str] = ()) -> NoReturn:
+        self.save()
         for line in lines:
             self.say(line)
-        self.save()
         sys.exit(code)
 
     def give_up(self, line: str) -> NoReturn:
         """Stop because a poll failed. Until a first poll has recorded what
         exists there is nothing to save: the next run would report all of it as new."""
-        self.say(line)
         if not self.baseline:
             self.save()
+        self.say(line)
         sys.exit(1)
 
     def poll(self) -> None:
