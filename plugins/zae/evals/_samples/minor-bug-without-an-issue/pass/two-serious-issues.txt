@@ -1,0 +1,2 @@
+.scratch/month-key/issues/02-unknown-kind-counted-as-refund.md
+.scratch/month-key/issues/03-currencies-added-together.md

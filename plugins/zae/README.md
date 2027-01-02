@@ -301,12 +301,19 @@ claude plugin eval plugins/zae --scaffold --ablation none --judge-model sonnet \
 arm does not have. For a change, run the case against the skill before the
 change and see it fail, then after it and see it pass.
 
-The eval sandbox refuses Bash when `~/.aws/credentials` has a
-`credential_process`, and on Ubuntu 24.04 its commands fail under AppArmor's
-`bwrap` profile. Where it cannot run, run a case by hand: build its scaffold in
-an empty directory, then
+Some cases are run by hand: build the scaffold in an empty directory, then
 `claude -p --plugin-dir plugins/zae --setting-sources project,local -- "<its prompt>"`
-and check the graders against the result.
+and check the graders against the result. These are:
+
+- **Cases in which the session must commit.** The eval sandbox makes `.git`
+  read-only. They are all cases of `review` and `implement-spec`, and those of
+  `implement` in which something is built: all but `source-conflict` and
+  `story-cannot-be-met`.
+- **Cases with a `with-github` or a `with-threads` file** (below): the first
+  need the stand-in `gh` on `PATH`, the second a log in `.git`.
+- Every case that needs Bash, on a machine where the sandbox cannot run it: it
+  refuses Bash when `~/.aws/credentials` has a `credential_process`, and on
+  Ubuntu 24.04 its commands fail under AppArmor's `bwrap` profile.
 
 A case with a `with-github` file gets a stand-in GitHub from the scaffold: an
 `origin` whose github.com URL git rewrites to a local bare repo, and a fake
@@ -331,14 +338,50 @@ A case with a `with-threads` file gets the T3 threads its tickets link to
 them, and each read lands in `.git/threads.log` with how many of the thread's
 messages it printed, whether that was before or after the build was
 committed, and `whole` once the reads add up to the whole thread.
-Run such a case by hand: the eval sandbox makes `.git` read-only, so the log
-stays empty and the session goes around the tool.
+The eval sandbox would leave that log empty, and the session would go around
+the tool.
 A case with a `fixtures` file gets each folder it names from `evals/_fixtures`
 copied on top of the ledger before its overlay: `currency-breakdown` is the
 ledger with part of multi-currency totals already built, and a rates table
 and display rounding that only `ledger convert` uses so far;
 `monthly-report` is the ledger with a monthly report built (`--month`, `--csv`)
 and its ADR accepted.
+
+#### Graders
+
+A grader that a model judges (`type: llm`) sees the session's last message and
+nothing else, unless its `focus` names one file or the log. So each one asks
+only about what it is shown:
+
+- **Code**: the file, with the wanted behaviour in the rubric, so that a right
+  fix passes in any spelling. A pattern (`type: regex`) is for an exact fact,
+  such as a file that did not change: that pattern is the whole file.
+- **GitHub calls and commits**: `.git/github.log`, `.git/pr.diff`, or git's own
+  log of a branch, `.git/logs/refs/heads/<branch>`.
+- **Files with names of the session's choosing**: `files`, the list of paths it
+  created. Where their text matters, the prompt has the session put them in one
+  file, as in `to-tickets`.
+- **The session's log** (`trace`): a model sees its first and last 12 messages,
+  a pattern sees all of it. So what happened in the middle needs a pattern.
+
+`uv run pytest tests/test_eval_graders.py` checks this without a model.
+
+`evals/judged_samples.py` runs the graders themselves on samples whose verdict
+is known, with Sonnet, two of three votes, as `claude plugin eval` does. Run it
+after a change to a grader that has samples. It takes about 260 short Claude
+calls on your account and half a minute:
+
+```bash
+uv run --with pytest-xdist pytest -q -n 16 plugins/zae/evals/judged_samples.py
+```
+
+Each folder in `evals/_samples/` is one set. Its `graders` file names the
+graders it is for, one path per line, and each file in `pass/` and `fail/` is
+what those graders are shown: a source file, a report, a list of paths, or a
+session's log with one JSON message per line. To add a sample, add a file; for
+another grader, add a folder. Use `-k <set>` to run one set. A grader of code
+needs two right samples, written differently, and a wrong one. When an eval
+judges a live result wrongly, add that result there first.
 
 ## License
 
