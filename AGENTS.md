@@ -34,6 +34,6 @@ A case that grants Bash runs in Claude Code's OS sandbox, and there is no flag t
 
 - `socat` and `bwrap`.
 - On Ubuntu 24.04, an AppArmor profile that lets `/usr/bin/bwrap` create user namespaces (`profile bwrap /usr/bin/bwrap flags=(unconfined) { userns, }` in `/etc/apparmor.d/bwrap`), with Ubuntu's `bwrap-userns-restrict` profile disabled. Without them, Bash fails with `apply-seccomp: write /proc/self/setgroups ... Permission denied`.
-- No `credential_process` in `~/.aws/credentials` or `~/.aws/config`. The eval refuses to grant Bash while one is there.
+- No active `credential_process` in `~/.aws/credentials` or `~/.aws/config`. The eval refuses to grant Bash while one is there. A commented-out line is fine (checked with 2.1.358), so look for active ones only: `grep -nE '^[[:space:]]*credential_process' ~/.aws/credentials ~/.aws/config`. No output means that Bash can be granted.
 
 `codex.py` runs under Codex's own sandbox. Inside `codex exec --sandbox read-only`, Codex sometimes answers "Command denied by sandbox", even for `pwd`, and the same case passes on another run (seen with Codex 0.179, cause unknown).

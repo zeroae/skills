@@ -327,7 +327,8 @@ and check the graders against the result. These are:
 - **Cases with a `with-github` or a `with-threads` file** (below): the first
   need the stand-in `gh` on `PATH`, the second a log in `.git`.
 - Every case that needs Bash, on a machine where the sandbox cannot run it: it
-  refuses Bash when `~/.aws/credentials` has a `credential_process`, and on
+  refuses Bash when `~/.aws/credentials` or `~/.aws/config` has a
+  `credential_process` line that is not commented out, and on
   Ubuntu 24.04 its commands fail under AppArmor's `bwrap` profile.
 
 A case with a `with-github` file gets a stand-in GitHub from the scaffold: an
