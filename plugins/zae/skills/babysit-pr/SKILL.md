@@ -15,15 +15,15 @@ Never write your own polling or `sleep` loop. Use one watcher per PR:
 - **Outside T3 Code:** Run `scripts/pr-wait <pr> [--repo owner/name] [--until ready|green|any-change]`
   from this skill's directory. Pass `--until green` unless Greptile or
   Macroscope reviews this repo's pull requests: the default, `ready`, waits for
-  one of them.
+  the review of each one that it expects on this PR.
 
 What `pr-wait`'s exit code means depends on what you wait for. Its last line
 says which of these it was:
 
 | Exit code | `--until green` | `--until ready` | `--until any-change` |
 |---|---|---|---|
-| 0 | its checks passed; the PR merged | its checks passed, a review bot reviewed it and no thread is unresolved; the PR merged | an event came, which is no sign that the PR can merge; the PR merged |
-| 1 | a check failed; a required check never appeared; no CI check appeared; the branch conflicts with its base; the PR closed; GitHub gave no answer | a check failed; a required check never appeared; no CI check appeared; the branch conflicts with its base; a thread is unresolved; the branch is behind its base; the PR closed; GitHub gave no answer | the PR closed; GitHub gave no answer |
+| 0 | its checks passed; the PR merged | its checks passed, every expected review bot reviewed it, no thread is unresolved and no person requests changes; the PR merged | an event came, which is no sign that the PR can merge; the PR merged |
+| 1 | a check failed; a required check never appeared; no CI check appeared; the branch conflicts with its base; the PR closed; GitHub gave no answer | a check failed; a required check never appeared; no CI check appeared; a review bot's check failed, was cancelled or ended without a review; a bot's review never came; the branch conflicts with its base; a thread is unresolved; a person requests changes; the branch is behind its base; the PR closed; GitHub gave no answer | the PR closed; GitHub gave no answer |
 | 2 | a fault of the setup, which says nothing about the PR | a fault of the setup, which says nothing about the PR | a fault of the setup, which says nothing about the PR |
 
 After exit code 2, fix what the line names and start again.
@@ -35,6 +35,25 @@ Some of its lines need you:
   workflow's path filter with the PR's files. Fix it in this PR when the PR
   caused it. Otherwise leave the PR unmerged and tell the user the check, the
   cause, and what they can do.
+- `<bot>'s review check failed`, `was cancelled`, `was skipped` or `ended
+  neutral`: open the link.
+  - **The bot did review** (Greptile fails its check for a score below the
+    team's limit): handle its findings as below. The push that fixes them
+    brings the next review.
+  - **The review did not take place**: ask for one in a PR comment
+    (`@greptileai review`, `@macroscope-app review`), run `pr-wait` with
+    `--until any-change` until the bot's review comes, and then with `ready`
+    again. When the bot reviewed this head and `ready` still stops for the old
+    check, its review counts: handle it, and watch with `--until green`.
+  - **The bot cannot review** (a spending limit, say): leave the PR unmerged, and
+    tell the user the bot, its reason, and what they can do.
+- `<bot> has not reviewed`: ask that bot for a review in the same way, once. When
+  the line comes again, leave the PR unmerged and tell the user.
+- `no review bot answered`: look for Greptile or Macroscope where the list for
+  "No CI runs for it" below says. When neither reviews this repo, run `pr-wait`
+  with `--until green`.
+- `changes requested by <name>`, also in a `green` line: that person holds the
+  merge, by the rule under "Base branch and merge".
 - `still running ... after 30 minutes`: open the link. Keep waiting for a slow
   check; tell the user about a stuck one.
 - `older events are not replayed`: read the PR's comments, reviews and threads
@@ -50,7 +69,7 @@ workflows, and the checks that other recent PRs got.
   Macroscope in the repo's config files, its README and contributing docs, and
   the reviews on recent PRs. When one reviews this repo, the PR is ready only
   after its review of this head: unless the line already says it is `done`,
-  watch with `--until any-change` until it is.
+  watch with `--until any-change` until it has finished.
 - **CI should have run, or you cannot tell:** run the same `pr-wait` once more.
   When the line comes again, stop there: leave the PR open and unmerged, also
   after "full send", and tell the user that its tests never started, where you

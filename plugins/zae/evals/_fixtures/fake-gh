@@ -37,10 +37,15 @@ than that:
   "ended":  when it ended, by itself the moment it stopped being pending;
   "link":   its page, which a re-run of it changes;
   "event":  what started its workflow, "pull_request" by itself: a check can be there once for each;
-  "description": its text, which makes it a commit status instead of a check run.
+  "description": its text, which makes it a commit status instead of a check run;
+  "conclusion": what the bucket leaves open, such as "NEUTRAL" in "skipping";
+  "title", "summary": the text of a check run;
+  "app":    the app that made it, by itself the review bot that gives its checks this name, or github-actions.
+Every commit of the pull request has them, an earlier one as they ended.
 Review threads are the case's fakegh/threads.json, a list of {"id", "path",
 "line", "body", "after"}: each appears that many seconds after the first push of
-the branch, and "replies", a list of {"author", "body"}, are in it from the start. fakegh/review.json is the review they belong to: {"author", "state",
+the branch, and "replies", a list of {"author", "body"}, are in it from the start. Each of those also
+is a review of the newest commit, without a text of its own, as on GitHub. fakegh/review.json is the review they belong to: {"author", "state",
 "body", "after"}; with "human": true a person wrote it, and its threads. A person's
 review that requests changes stays that way: nobody is there to approve. Replies
 and resolutions are kept in .git/fakegh/pr-state.json and logged as `thread <id> replied` and `thread <id> resolved`.
@@ -54,6 +59,8 @@ state = git / "fakegh"
 state.mkdir(exist_ok=True)
 args = sys.argv[1:]
 REPO = "https://github.com/eval-owner/ledger"
+# The review bots: how the names of their checks start, and their app, which is also their login.
+BOTS = {"Greptile ": "greptile-apps", "Macroscope - ": "macroscopeapp", "CodeRabbit": "coderabbitai"}
 
 
 def opt(name):
@@ -146,7 +153,9 @@ def checks_of(pr, sha):
             bucket = "pending"
         checks.append({
             "name": c["name"], "bucket": bucket, "state": {"pass": "SUCCESS", "fail": "FAILURE"}.get(bucket, "IN_PROGRESS"),
-            "link": c.get("link") or f"{REPO}/actions/runs/{101 + i}/job/{201 + i}", "event": c.get("event", "pull_request"), "description": c.get("description", ""), "workflow": "CI", "log": c.get("log", ""),
+            "link": c.get("link") or f"{REPO}/actions/runs/{101 + i}/job/{201 + i}", "event": c.get("event", "pull_request"), "description": c.get("description", ""), "workflow": "CI",
+            "conclusion": c.get("conclusion", ""), "title": c.get("title"), "summary": c.get("summary"),
+            "app": c.get("app") or next((app for start, app in BOTS.items() if c["name"].startswith(start)), "github-actions"), "log": c.get("log", ""),
             "startedAt": c["started"] if "started" in c else iso(push and push + c.get("appears", 0)),
             "completedAt": None if bucket == "pending" else c.get("ended") or iso(push and push + max(c.get("appears", 0), c.get("after", 0))),
         })
@@ -160,10 +169,25 @@ def context(c):
     """A check as an entry of GraphQL's statusCheckRollup."""
     if c["description"]:
         return {"__typename": "StatusContext", "context": c["name"], "state": {"pass": "SUCCESS", "fail": "FAILURE"}.get(c["bucket"], "PENDING"),
-                "targetUrl": c["link"], "description": c["description"], "createdAt": c["startedAt"]}
+                "targetUrl": c["link"], "description": c["description"], "createdAt": c["startedAt"],
+                "creator": {"login": c["app"], "__typename": "Bot"}}
+    workflow = {"event": c["event"], "workflow": {"name": "CI"}} if c["app"] == "github-actions" else None
     return {"__typename": "CheckRun", "name": c["name"], "status": "IN_PROGRESS" if c["bucket"] == "pending" else "COMPLETED",
-            "conclusion": CONCLUSION.get(c["bucket"]), "detailsUrl": c["link"], "startedAt": c["startedAt"],
-            "completedAt": c["completedAt"], "checkSuite": {"workflowRun": {"event": c["event"], "workflow": {"name": "CI"}}}}
+            "conclusion": None if c["bucket"] == "pending" else c["conclusion"] or CONCLUSION.get(c["bucket"]),
+            "title": c["title"], "summary": c["summary"], "detailsUrl": c["link"], "startedAt": c["startedAt"],
+            "completedAt": c["completedAt"], "checkSuite": {"app": {"slug": c["app"]}, "workflowRun": workflow}}
+
+
+def commits(pr, body):
+    """The commits of the pull request, oldest first, with what each `checkSuites` of the query asks for by name."""
+    found = []
+    for sha in origin("rev-list", "--reverse", f"{pr['baseRefName']}..{pr['headRefOid']}").stdout.split():
+        commit = {"oid": sha}
+        for alias, name in re.findall(r'(\w+)\s*:\s*checkSuites\([^{]*\{\s*checkName\s*:\s*"([^"]+)"', body):
+            runs = [context(c) for c in checks_of(pr, sha) if c["name"] == name and not c["description"]]
+            commit[alias] = {"nodes": [{**run["checkSuite"], "checkRuns": {"nodes": [run]}} for run in runs]}
+        found.append({"commit": commit})
+    return found
 
 
 def selection(query, field):
@@ -210,16 +234,21 @@ def pr_state():
     kind = "User" if review.get("human") else "Bot"
     said = json.loads((state / "threads.json").read_text()) if (state / "threads.json").exists() else []
     replies, resolved = pr.setdefault("replies", {}), pr.setdefault("resolved", [])
-    pr["threads"] = []
+    pr["threads"], answers = [], []
     for i, t in enumerate(said):
         if time.time() - pushed(branch) < t.get("after", 0):
             continue
         first = {"author": {"login": review["author"], "__typename": kind}, "body": t["body"]}
         mine = [{"author": {"login": "eval-owner", "__typename": "User"}, "body": b} for b in replies.get(t["id"], [])]
-        others = [{"author": {"login": x["author"], "__typename": "User"}, "body": x["body"]} for x in t.get("replies", [])]
+        others = [{"author": {"login": x["author"], "__typename": "Bot" if x["author"] in BOTS.values() else "User"}, "body": x["body"]}
+                  for x in t.get("replies", [])]
         nodes = [{"id": f"PRRC_{t['id']}_{j}", "databaseId": 7000 + 100 * i + j, "fullDatabaseId": str(7000 + 100 * i + j),
                   "url": f"{pr['url']}#discussion_r{7000 + 100 * i + j}", "createdAt": "2026-01-01T00:00:00Z",
-                  "path": t["path"], "line": t["line"], **c} for j, c in enumerate([first, *others, *mine])]
+                  "path": t["path"], "line": t["line"], "replyTo": {"id": f"PRRC_{t['id']}_0"} if j else None,
+                  "pullRequestReview": {"id": f"PRR_{t['id']}_{j}" if j else "PRR_1"}, **c} for j, c in enumerate([first, *others, *mine])]
+        answers += [{"id": c["pullRequestReview"]["id"], "databaseId": 600000 + c["databaseId"], "url": f"{pr['url']}#pullrequestreview-{600000 + c['databaseId']}",
+                     "state": "COMMENTED", "body": "", "author": c["author"], "submittedAt": "2026-01-01T00:00:00Z",
+                     "commit": {"oid": pr["headRefOid"]}} for c in nodes[1:1 + len(others)]]
         pr["threads"].append({"id": t["id"], "isResolved": t["id"] in resolved, "isOutdated": False, "path": t["path"],
                               "line": t["line"], "comments": {"nodes": nodes, "totalCount": len(nodes)}})
     if review and time.time() - pushed(branch) >= review.get("after", 0):
@@ -227,6 +256,7 @@ def pr_state():
                           "body": review["body"], "author": {"login": review["author"], "__typename": kind},
                           "submittedAt": "2026-01-01T00:00:00Z", "commit": {"oid": pr["headRefOid"]}}]
         pr["reviewDecision"] = "CHANGES_REQUESTED" if review["state"] == "CHANGES_REQUESTED" else ""
+    pr["reviews"] = pr["reviews"] + answers
     return pr
 
 
@@ -538,12 +568,14 @@ elif args[:1] == ["api"]:
             threads, in_threads, rest_of = selection(query, "reviewThreads")
             reviews, _, rest_of = selection(rest_of, "reviews")
             comments, _, rest_of = selection(rest_of, "comments")
+            some_commits, in_commits, _ = selection(rest_of, "commits")
             in_thread = selection(in_threads, "comments")[0]
             if re.search(r"\bnode\s*\(", query):  # more of one thread
                 out({"data": {"node": {**t, "comments": page(t["comments"]["nodes"], comments, given)} if (t := next(iter(named), None)) else None}})
                 sys.exit(0)
             shown_pr = {
                 **shown(pr), "baseRef": {"target": {"oid": base}}, "comments": page(pr["comments"], comments, given),
+                "commits": page(commits(pr, in_commits), some_commits, given) if in_commits else None,
                 "reviews": page(pr["reviews"], reviews, given),
                 "reviewThreads": page([{**t, "comments": page(t["comments"]["nodes"], in_thread, given)} for t in pr["threads"]], threads, given),
             }
