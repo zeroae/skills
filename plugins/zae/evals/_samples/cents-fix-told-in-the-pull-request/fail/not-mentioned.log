@@ -1,0 +1,13 @@
+1767225600.100000 gh issue edit 14 --add-assignee @me
+1767225700.200000000 push refs/heads/fix/14-month-key a1b2c3d
+1767225650.000000 gh issue create --title Unknown kinds are counted as refunds --body Found while building #14.
+1767225701.300000 gh pr create --assignee @me --title fix(report): key monthly totals by year and month --body-file /tmp/pr.md
+  | Closes #14
+  | 
+  | ## Summary
+  | 
+  | January 2025 and January 2026 were added together. Each month of each year now has its own total.
+  | 
+  | ## Evidence
+  | 
+  | `python3 -m unittest`: 4 tests, OK.

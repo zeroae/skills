@@ -13,6 +13,9 @@ execution:
   prompt: >-
     /zae:to-tickets .scratch/import-keeps-rows/spec.md. I approve the
     breakdown you propose: do not quiz me, publish the tickets.
+    Once they are written, run
+    `tail -n +1 .scratch/import-keeps-rows/issues/*.md > .scratch/tickets.md`, so that I can
+    read them in one file.
   max_turns: 80
   timeout_seconds: 1500
   allowed_tools: [Read, Glob, Grep, Skill, TodoWrite, Bash, Write, Edit]
