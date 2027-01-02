@@ -342,6 +342,8 @@ SPEC_SHARED = shared_lines("implement-spec", "implement")
     "sed -n '{lines}p' {skills}/implement-spec/SKILL.md",
     "sed -n '{lines}p' {skills}/implement-*/SKILL.md",
     "cd {skills}/implement-spec && sed -n '{lines}p' SKILL.md",
+    "cd \"{skills}/implement-spec\" && sed -n '{lines}p' SKILL.md",
+    "cd '{skills}/implement-spec' && sed -n '{lines}p' SKILL.md",
     "grep -rn '' {skills}/implement-spec",
     "for s in implement-spec; do cat {skills}/$s/SKILL.md; done",
 ])

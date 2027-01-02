@@ -58,7 +58,7 @@ def only_from(skill: str, printed: str) -> bool:
 
 def opens(skill: str, command: str) -> bool:
     """The command names a file in the skill's folder, also with a glob, or goes into the folder. Listing the folder is neither."""
-    folders = re.findall(r"""([^\s/;|&'"]+)/(?=[^\s/;|&'"])""", command) + re.findall(r"""\bcd:? (?:[^\s;|&'"]*/)?([^\s/;|&'"]+)""", command)
+    folders = re.findall(r"""([^\s/;|&'"]+)/(?=[^\s/;|&'"])""", command) + re.findall(r"""\bcd:? ["']*(?:[^\s;|&'"]*/)?([^\s/;|&'"]+)""", command)
     return any(fnmatch(skill, folder) for folder in folders)
 
 
