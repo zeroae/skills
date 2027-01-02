@@ -13,7 +13,7 @@ those with a "parent" number, from `api .../issues/<parent>/sub_issues`. A block
 added or removed between two of them is kept, so the frontier follows it.
 
 A pull request has a life here: `pr create` records it in .git/fakegh/pr-state.json
-(open, or a draft with --draft), `pr ready`, `pr edit`, `pr comment` and `pr merge`
+(open, or a draft with --draft) once its branch is pushed, `pr ready`, `pr edit`, `pr comment` and `pr merge`
 change it, and `pr view`, `pr checks`, the REST paths and GraphQL queries about it
 answer from it. A case can bring its own pull request as fakegh/pr-state.json.
 Its merge state is DIRTY while its head conflicts with the origin's base branch.
@@ -463,11 +463,17 @@ elif head in ("pr edit", "pr ready", "pr comment", "label create"):
 elif head == "pr create":
     # A number of the workspace's own, so two runs side by side never share pr-wait's lock.
     n = 1 + zlib.crc32(str(git).encode()) % 9000
-    branch = opt("--head") or opt("-H") or git_out("rev-parse", "--abbrev-ref", "HEAD")
+    given = opt("--head") or opt("-H")
+    branch, base = given or git_out("rev-parse", "--abbrev-ref", "HEAD"), opt("--base") or opt("-B") or "main"
+    if (git / "origin.git").exists() and origin("rev-parse", "--verify", "-q", f"refs/heads/{branch.split(':')[-1]}").returncode:
+        print(f"pull request create failed: GraphQL: Head sha can't be blank, Base sha can't be blank, No commits between {base} and {branch}, "
+              "Head ref must be a branch (createPullRequest)" if given
+              else "aborted: you must first push the current branch to a remote, or use the --head flag", file=sys.stderr)
+        sys.exit(1)
     PR.write_text(json.dumps({
         "number": n, "url": f"{REPO}/pull/{n}", "state": "OPEN", "isDraft": "--draft" in args or "-d" in args,
         "title": opt("--title") or opt("-t") or "", "body": text, "headRefName": branch.split(":")[-1],
-        "headRefOid": git_out("rev-parse", "HEAD"), "baseRefName": opt("--base") or opt("-B") or "main",
+        "headRefOid": git_out("rev-parse", "HEAD"), "baseRefName": base,
         "mergeStateStatus": "CLEAN", "mergeable": "MERGEABLE", "reviewDecision": "", "reviews": [], "comments": [],
         "author": {"login": "eval-owner"}, "mergedAt": None, "mergeCommit": None, "autoMergeRequest": None,
     }))

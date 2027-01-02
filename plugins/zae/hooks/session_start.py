@@ -403,9 +403,12 @@ def installed(plugin: str, session: Session) -> bool:
         if entry.get("scope") in ("user", "managed"):
             return True
         try:
-            where = Path(entry["projectPath"]).resolve()
-        except (OSError, ValueError, KeyError, TypeError):  # ValueError: a NUL in the path
-            continue
+            where = Path(entry["projectPath"])
+            if not where.is_absolute():
+                continue
+            where = where.resolve()
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError):
+            continue  # ValueError: a NUL in the path; RuntimeError: a loop of links, up to Python 3.12
         if where == session.start or session.main is not None and checkout(where)[1] == session.main:
             return True
     return False

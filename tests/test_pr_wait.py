@@ -1847,6 +1847,23 @@ def test_green_says_that_a_bot_review_was_skipped_and_goes_on(repo: Repo):
     assert "macroscope's review check was skipped" in first and "green on" in last
 
 
+# The stand-in gh, where pr-wait's tests and the eval cases rely on it.
+
+
+@pytest.mark.parametrize("args", [(), ("--head", "fresh")])
+def test_a_branch_that_was_not_pushed_gets_no_pull_request(repo: Repo, args: tuple[str, ...]):
+    state = repo.work / ".git/fakegh/pr-state.json"
+    before = state.read_text()
+    repo.run("git", "checkout", "-qb", "fresh")
+
+    done = repo.run("gh", "pr", "create", "--title", "Fresh", "--body", "", *args, check=False)
+
+    assert done.returncode == 1 and done.stdout == "", done.stdout + done.stderr
+    assert ("No commits between main and fresh" if args else "you must first push the current branch to a remote") in done.stderr
+    assert "Traceback" not in done.stderr
+    assert state.read_text() == before
+
+
 # Eval cases that go by what pr-wait does.
 
 

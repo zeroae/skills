@@ -829,6 +829,14 @@ def test_an_install_recorded_with_a_path_through_a_link_counts(places, machine, 
     assert not says(places[start])
 
 
+@pytest.mark.parametrize("where", ["", ".", "loop"])
+def test_an_install_recorded_without_a_folder_reads_as_not_installed(places, machine, tmp_path, where):
+    (tmp_path / "loop").symlink_to(tmp_path / "loop")
+    machine.enable(places["plain"] / ".claude", FORESIGHT)
+    machine.record(project_install(tmp_path / "loop" if where == "loop" else where))
+    assert says(places["plain"])
+
+
 def test_an_install_recorded_for_a_deleted_worktree_inside_the_repo_counts(repo, machine):
     machine.enable(repo / ".claude", FORESIGHT)
     machine.record(project_install(repo / ".claude" / "worktrees" / "gone"))
