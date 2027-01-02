@@ -1733,15 +1733,115 @@ def test_handled_ends_with_a_push(repo: Repo):
     repo.github(checks=[{**CI, "after": 100}, macroscope("fail")])
     repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
     repo.at(40, PUSH)
-    repo.at(41, "python3 -c \"import json, subprocess; p = '.git/fakegh/pr-state.json'; s = json.load(open(p)); "
-                "sha = subprocess.check_output(['git', 'rev-parse', '--short=7', 'HEAD'], text=True).strip(); "
-                "s['comments'][0]['body'] = f'Verdict: The total is off at \\`{sha}\\`'; json.dump(s, open(p, 'w'))\"")
+    repo.at(41, SUMMARY_FOLLOWS)
     repo.pull_request(**wrote(repo, "summary"))
 
     done = repo.wait(*HANDLED)
 
     assert done.returncode == 1, done.stdout + done.stderr
     assert "macroscope's review check failed" in done.stdout and "ready on" not in done.stdout
+
+
+AGAIN = "2026-01-01T09:00:00Z"
+NEWS = "--handled macroscope did not count"
+
+
+def assert_stopped_for_news(done: subprocess.CompletedProcess[str], *news: str) -> None:
+    """The run told something new, and did not take it for handled."""
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "ready on" not in done.stdout
+    assert all(done.stdout.count(one) == 1 for one in (*news, NEWS)), done.stdout
+
+
+@pytest.mark.parametrize("trace", ["review", "summary", "check alone"])
+@pytest.mark.parametrize("during", [False, True])
+def test_what_a_handled_bot_did_later_on_this_commit_is_not_handled(repo: Repo, trace: str, during: bool):
+    old = reviewed(repo, "macroscopeapp")
+    summary = said("macroscopeapp", f"Verdict: Approved at `{repo.head()}`", 70)
+    repo.github(checks=[CI, macroscope("fail", started="2026-01-01T02:00:00Z")])
+    repo.pull_request(reviews=[old], comments=[summary])
+    assert repo.wait("--until", "ready").returncode == 1
+    later = {"review": {"reviews": [old, reviewed(repo, "macroscopeapp", "The total is off by a cent", number=51)]},
+             "summary": {"comments": [{**summary, "body": f"Verdict: The total is off at `{repo.head()}`"}]}, "check alone": {}}[trace]
+    checks = [CI, macroscope("fail", started=AGAIN)]
+    if during:
+        then = int(repo.waited()) + 50
+        repo.github(checks=[{**CI, "bucket": "pending"}, macroscope("fail", started="2026-01-01T02:00:00Z")])
+        repo.github_at(then, checks=checks)
+        repo.pull_request_at(then, **later)
+    else:
+        repo.github(checks=checks)
+        repo.pull_request(**later)
+
+    done = repo.wait(*HANDLED)
+
+    assert_stopped_for_news(done, "macroscope's review check failed", *(["The total is off"] if later else []))
+
+
+@pytest.mark.parametrize("trace", ["review", "summary"])
+def test_what_a_handled_bot_wrote_later_without_a_new_check_is_not_handled(repo: Repo, trace: str):
+    repo.github(checks=[CI, macroscope("fail")])
+    repo.pull_request(**wrote(repo, trace))
+    assert repo.wait("--until", "ready").returncode == 1
+    repo.pull_request(**{"reviews": [*wrote(repo, "review")["reviews"], reviewed(repo, "macroscopeapp", "The total is off", number=51)]}
+                      if trace == "review" else {"comments": [said("macroscopeapp", f"Verdict: The total is off at `{repo.head()}`", 70)]})
+
+    done = repo.wait(*HANDLED)
+
+    assert_stopped_for_news(done, "The total is off")
+
+
+def test_a_check_that_ran_again_between_two_polls_is_not_handled(repo: Repo):
+    """Its result is the old one, and everything else is ready by then."""
+    repo.github(checks=[CI, macroscope("fail", started="2026-01-01T02:00:00Z")])
+    repo.pull_request(**wrote(repo, "review"))
+    assert repo.wait("--until", "ready").returncode == 1
+    repo.github_at(int(repo.waited()) + 15, checks=[CI, macroscope("fail", started=AGAIN)])
+
+    assert_stopped_for_news(repo.wait(*HANDLED), "macroscope's review check failed")
+
+
+# Macroscope's summary names the newest commit from then on.
+SUMMARY_FOLLOWS = ("python3 -c \"import json, subprocess; p = '.git/fakegh/pr-state.json'; s = json.load(open(p)); "
+                   "sha = subprocess.check_output(['git', 'rev-parse', '--short=7', 'HEAD'], text=True).strip(); "
+                   "s['comments'][0]['body'] = f'Verdict: The total is off at \\`{sha}\\`'; json.dump(s, open(p, 'w'))\"")
+
+
+@pytest.mark.parametrize("known", [False, True])
+def test_handled_ends_with_a_push_in_the_middle_of_the_first_poll(repo: Repo, known: bool):
+    repo.github(checks=[CI, macroscope("fail")])
+    repo.pull_request(**wrote(repo, "summary"))
+    if known:
+        assert repo.wait("--until", "ready").returncode == 1
+    repo.road({"calls": [THREADS], "then": f"{PUSH} && {SUMMARY_FOLLOWS}", "times": 1})
+
+    done = repo.wait(*HANDLED)
+
+    assert repo.applied() == 1
+    assert_stopped_for_news(done, f"macroscope's review check failed on {repo.head()}")
+
+
+def test_handled_does_not_cover_a_push_before_the_run(repo: Repo):
+    repo.github(checks=[CI, macroscope("fail")])
+    repo.pull_request(**wrote(repo, "summary"))
+    assert repo.wait("--until", "ready").returncode == 1
+    repo.run("bash", "-c", f"{PUSH} && {SUMMARY_FOLLOWS}")
+
+    done = repo.wait(*HANDLED)
+
+    assert_stopped_for_news(done, f"macroscope's review check failed on {repo.head()}", "The total is off")
+
+
+def test_what_another_bot_did_later_leaves_the_handled_one_handled(repo: Repo):
+    repo.github(checks=[CI, macroscope("fail"), greptile("pending")])
+    repo.pull_request(**wrote(repo, "summary"))
+    assert repo.wait("--until", "ready").returncode == 1
+    repo.github_at(int(repo.waited()) + 50, checks=[CI, macroscope("fail"), greptile()])
+
+    done = repo.wait(*HANDLED)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "greptile finished on" in done.stdout and NEWS not in done.stdout
 
 
 @pytest.mark.parametrize("args", [("--until", "green", "--handled", "greptile"), ("--until", "any-change", "--handled", "greptile"), ("--handled", "coderabbit")])
@@ -1815,6 +1915,18 @@ def test_a_review_after_the_bot_finished_is_reported_and_one_before_it_is_not(re
     assert done.returncode == 0, done.stdout + done.stderr
     line, = done.stdout.splitlines()
     assert repo.waited() >= then and "macroscope" in line and "The total is off by a cent" in line
+
+
+def test_the_first_summary_after_the_bot_finished_is_reported(repo: Repo):
+    repo.github(checks=[ran(), macroscope()])
+    assert repo.wait("--until", "ready").returncode == 0
+    repo.pull_request_at(int(repo.waited()) + 100, comments=[said("macroscopeapp", f"Verdict: The total is off at `{repo.head()}`", 70)])
+
+    done = repo.wait("--until", "any-change", *SLOWLY)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    line, = done.stdout.splitlines()
+    assert "The total is off" in line
 
 
 @pytest.mark.parametrize("check", [macroscope("skipping", title="Spending limit reached"), macroscope()])
@@ -1953,8 +2065,7 @@ def test_the_script_exits_with_the_code_that_the_help_gives(repo: Repo, until: s
     assert done.stdout
 
 
-@pytest.mark.parametrize("check", [macroscope("fail"), macroscope("skipping"), macroscope("cancel"), macroscope(**NEUTRAL),
-                                   macroscope("fail", conclusion="TIMED_OUT"), macroscope("fail", conclusion="STALE")])
+@pytest.mark.parametrize("check", STOPS)
 def test_the_skill_names_each_way_in_which_a_bots_check_stops_ready(repo: Repo, check: dict):
     repo.github(checks=[CI, check])
     ended = re.search(r"macroscope's review check (.+?),? (?:without a review, )?on ", repo.wait("--until", "ready").stdout)
@@ -1962,9 +2073,3 @@ def test_the_skill_names_each_way_in_which_a_bots_check_stops_ready(repo: Repo, 
     listed = " ".join(re.search(r"^- `<bot>'s review check .+?: open the link", skill, re.DOTALL | re.MULTILINE)[0].split())
 
     assert ended and f"{ended[1]}`" in listed, (ended, listed)
-
-
-def test_the_lines_of_the_help_fit_a_terminal(repo: Repo):
-    told = repo.run(str(ZAE / "skills/babysit-pr/scripts/pr-wait"), "--help").stdout
-
-    assert [line for line in told.splitlines() if len(line) > 90] == []

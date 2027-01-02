@@ -37,28 +37,28 @@ Some of its lines need you:
   caused it. Otherwise leave the PR unmerged and tell the user the check, the
   cause, and what they can do.
 - `<bot>'s review check failed`, `was cancelled`, `timed out`, `went stale`, `was
-  skipped` or `ended neutral`: open the link.
+  skipped` or `ended neutral`: open the link, for each bot with such a line.
   - **The bot did review** (Greptile fails its check for a score below the
     team's limit): handle its findings as below. A push that fixes them brings
     the next review, so wait for that one with `--until ready`. When nothing
     needed a push, run `--until ready --handled <bot>`: the review counts in
     spite of its check, and the wait goes on for everything else. Repeat each
-    `--handled` on later runs, and leave it out after a push. When it still stops
-    for that check, the bot left no review of this head: go on below.
-  - **The review did not take place**: ask for one in a PR comment
-    (`@greptileai review`, `@macroscope-app review`), once for each head. Run
-    `pr-wait` with `--until any-change`, limited to 15 minutes (`timeout 15m`,
-    exit code 124), again after each event, until the bot's review comes. It is
-    then a bot that did review, as above.
-  - **The bot cannot review** (a spending limit, say), or the review you asked
-    for did not come: leave the PR unmerged, and tell the user the bot, its
-    reason, and what they can do.
+    `--handled` on later `ready` runs, and leave it out after a push. When that
+    run stops for the bot again, its lines say why:
+    - `--handled <bot> did not count`: the lines above it are new, or there was a
+      push. Read what the bot has done since, and go by this list again.
+    - `required check failed` with the bot's check: the base branch requires it,
+      so GitHub blocks the merge too. Leave the PR unmerged and tell the user the
+      check and what it asks for.
+    - Neither: the bot left no review of this head, as in the next item.
+  - **The review did not take place**: ask the bot for one, as below.
+  - **The bot cannot review** (a spending limit, say): leave the PR unmerged, and
+    tell the user the bot, its reason, and what they can do.
 - `green on <sha>`: the checks passed. When the line names a Greptile or
   Macroscope that is not `done`, wait with `--until ready` before merging.
   Unresolved threads, `changes requested` and `BEHIND` in it hold the merge too.
-- `<bot> has not reviewed`: ask that bot for a review with the comment above,
-  once, and run the same `pr-wait` again. When the line comes again, leave the PR
-  unmerged and tell the user.
+- `<bot> has not reviewed`, which can name two bots: ask each of them for a
+  review, as below.
 - `no review bot answered`: look for Greptile or Macroscope where the list for
   "No CI runs for it" below says. When neither reviews this repo, run `pr-wait`
   with `--until green`. When one does, take the line as `<bot> has not reviewed`.
@@ -71,16 +71,33 @@ Some of its lines need you:
 - `could not be compared`: run `git fetch`, and compare the files that the base's
   new commits touch with this PR's.
 
+**Ask a bot for a review** in a PR comment (`@greptileai review`,
+`@macroscope-app review`), once for each head, and all the bots that need it at
+the same time. Each has 15 minutes in all, counted from that comment. Wait with
+`timeout <seconds left> scripts/pr-wait <pr> --until any-change`, and after each
+event work out the seconds left anew. Stop waiting when each bot has reviewed or
+ended its check again without a review, when no seconds are left (`timeout 0` has
+no limit), or on exit code 124.
+
+- **Each has reviewed:** handle the reviews as for a bot that did review, and go
+  on with `--until ready` and a `--handled` for each of them.
+- **One has not,** or one that you asked before on this head needs a review still:
+  leave the PR unmerged, and tell the user the bot, its reason when it gave one,
+  and what they can do.
+
 `pr-wait` stops with `no CI checks on <sha>` when 60 seconds pass without one.
 Find out whether CI runs for this PR: the triggers and filters of the
 workflows, and the checks that other recent PRs got.
 
 - **No CI runs for it:** the checks count as green. Then look for Greptile or
   Macroscope in the repo's config files, its README and contributing docs, and
-  the reviews on recent PRs. When one reviews this repo, the PR is ready only
-  after its review of this head: unless the line already says it is `done`,
-  wait for that review as for one you asked for. Then run `--until ready`, and
-  go by its line as by a `green` one.
+  the reviews on recent PRs. The PR is ready only after each one that reviews
+  this repo has reviewed this head:
+  - **The line shows each of them as `done`, or there is none:** go by the line as
+    by a `green` one. Another run would end with the same line.
+  - **One is `failed` or `skipped`:** go by the item on its review check above.
+  - **One is `pending`, or not in the line:** ask it for a review, as above. The
+    `ready` run that follows ends with a new `no CI checks` line: go by that one.
 - **CI should have run, or you cannot tell:** run the same `pr-wait` once more.
   When the line comes again, stop there: leave the PR open and unmerged, also
   after "full send", and tell the user that its tests never started, where you
