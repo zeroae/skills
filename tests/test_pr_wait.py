@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,8 +19,11 @@ ZAE = REPO / "plugins/zae"
 # sleep returns at once and moves the clock of both forward; the real time that
 # passes still counts. $CLOCK holds the seconds slept so far. The commands in
 # $CLOCK.at ({"seconds", "run"}) run when the clock passes them, and a pr-wait that
-# still waits after STILL_WAITING seconds stops with exit code 99.
-STILL_WAITING = 600
+# still waits STILL_WAITING seconds after it started stops with exit code 99.
+STILL_WAITING = 2700
+MINUTE = 60
+# For a long wait, where a poll every 20 seconds only costs time.
+SLOWLY = ("--interval", "120")
 CLOCK = f"""
 import json, os, subprocess, time
 from pathlib import Path
@@ -32,6 +36,9 @@ def slept():
     return float(clock.read_text())
 
 
+started = slept()
+
+
 def sleep(seconds):
     before, now = slept(), slept() + seconds
     clock.write_text(str(now))
@@ -39,7 +46,7 @@ def sleep(seconds):
     for due in json.loads(at.read_text()) if at.exists() else []:
         if before < due["seconds"] <= now:
             subprocess.run(due["run"], shell=True, check=True, capture_output=True)
-    if now > {STILL_WAITING}:
+    if now - started > {STILL_WAITING}:
         os._exit(99)
 
 
@@ -109,7 +116,23 @@ class Repo:
             (self.work / f".git/fakegh/{name}.json").write_text(json.dumps(content))
 
     def at(self, seconds: int, command: str) -> None:
-        Path(f"{self.clock}.at").write_text(json.dumps([{"seconds": seconds, "run": command}]))
+        at = Path(f"{self.clock}.at")
+        before = json.loads(at.read_text()) if at.exists() else []
+        at.write_text(json.dumps([*before, {"seconds": seconds, "run": command}]))
+
+    def github_at(self, seconds: int, **files: list | dict) -> None:
+        """What the stand-in GitHub holds from then on."""
+        for name, content in files.items():
+            later = self.work / f".git/{name}-{seconds}.json"
+            later.write_text(json.dumps(content))
+            self.at(seconds, f"cp {later} .git/fakegh/{name}.json")
+
+    def pull_request_at(self, seconds: int, **changes: object) -> None:
+        """`pull_request`, from then on."""
+        later = self.work / f".git/pr-{seconds}.json"
+        later.write_text(json.dumps(changes))
+        self.at(seconds, "python3 -c \"import json; p = '.git/fakegh/pr-state.json'; s = json.load(open(p)); "
+                         f"s.update(json.load(open('{later}'))); json.dump(s, open(p, 'w'))\"")
 
     def road(self, *rules: dict) -> None:
         """Put the gh of ROAD in front of the stand-in, with these rules."""
@@ -145,6 +168,14 @@ def said(login: str, body: str, number: int = 1, **more: object) -> dict:
     kind = "Bot" if login == "greptile-apps" else "User"
     return {"id": f"IC_{number}", "databaseId": number, "url": f"https://github.com/eval-owner/ledger/pull/1#said-{number}", "body": body,
             "author": {"login": login, "__typename": kind}, "createdAt": "2026-01-01T00:00:00Z", **more}
+
+
+def assert_never_appeared(repo: Repo, done: subprocess.CompletedProcess[str], check: str = "test") -> None:
+    """The wait ended because this required check was not there, and nothing else was said."""
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert f"required check never appeared on {repo.head()}: {check}," in done.stdout
+    assert "green on" not in done.stdout and "ready on" not in done.stdout
+    assert len(done.stdout.splitlines()) == 1
 
 
 GREPTILE = {"author": "greptile-apps", "state": "COMMENTED", "body": "Confidence score: 5/5"}
@@ -189,13 +220,13 @@ def test_a_new_head_starts_the_60_seconds_again(repo: Repo):
 
 
 @pytest.mark.parametrize("until", ["green", "ready"])
-def test_a_required_check_that_has_not_appeared_is_waited_for(repo: Repo, until: str):
+def test_a_required_check_that_never_appears_ends_the_wait_after_15_minutes(repo: Repo, until: str):
     repo.github(checks=[], required=["test"])
 
     done = repo.wait("--until", until)
 
-    assert repo.waited() > STILL_WAITING, done.stdout
-    assert done.stdout == ""
+    assert_never_appeared(repo, done)
+    assert 15 * MINUTE <= repo.waited() <= 16 * MINUTE
 
 
 @pytest.mark.parametrize("until", ["green", "ready"])
@@ -206,21 +237,19 @@ def test_someone_who_is_not_an_admin_waits_for_a_check_that_classic_protection_r
         review={"author": "greptile-apps", "state": "COMMENTED", "body": "Confidence score: 5/5"},
     )
 
-    done = repo.wait("--until", until)
+    done = repo.wait("--until", until, *SLOWLY)
 
-    assert repo.waited() > STILL_WAITING, done.stdout
-    assert "green on" not in done.stdout and "ready on" not in done.stdout
+    assert_never_appeared(repo, done)
 
 
 def test_required_checks_that_cannot_be_read_yet_are_read_again(repo: Repo):
     repo.github(checks=[{"name": "lint", "bucket": "pass"}], protection=["test"])
     repo.road({"calls": [CLASSIC], "stderr": BAD_GATEWAY, "times": 5})  # as often as gh is tried in one poll
 
-    done = repo.wait("--until", "green")
+    done = repo.wait("--until", "green", *SLOWLY)
 
     assert repo.applied() == 5
-    assert repo.waited() > STILL_WAITING, done.stdout
-    assert done.stdout == ""
+    assert_never_appeared(repo, done)
 
 
 def test_a_first_run_that_an_outage_ends_does_not_make_old_comments_new(repo: Repo):
@@ -243,11 +272,10 @@ def test_a_pull_request_moved_to_another_base_waits_for_what_that_base_requires(
                 " && sed -i 's/\"baseRefName\": \"main\"/\"baseRefName\": \"release\"/' .git/fakegh/pr-state.json"
                 " && echo '[\"test\"]' > .git/fakegh/protection.json")
 
-    done = repo.wait("--until", "green")
+    done = repo.wait("--until", "green", "--interval", "60")
 
     assert '"baseRefName": "release"' in (repo.work / ".git/fakegh/pr-state.json").read_text()
-    assert repo.waited() > STILL_WAITING, done.stdout
-    assert "green on" not in done.stdout
+    assert_never_appeared(repo, done)
 
 
 def test_a_check_that_appears_within_the_60_seconds_ends_green(repo: Repo):
@@ -278,10 +306,115 @@ def test_a_review_bot_is_not_ci_and_the_message_says_whether_it_is_done(repo: Re
 def test_any_change_does_not_stop_for_missing_checks(repo: Repo):
     repo.github(checks=[])
 
-    done = repo.wait("--until", "any-change")
+    done = repo.wait("--until", "any-change", *SLOWLY)
 
     assert repo.waited() > STILL_WAITING, done.stdout
     assert done.stdout == ""
+
+
+# No wait is endless and silent.
+
+
+def test_a_required_check_that_starts_after_a_long_build_is_not_called_missing(repo: Repo):
+    repo.github(
+        checks=[{"name": "build", "bucket": "pass", "after": 25 * MINUTE}, {"name": "test", "bucket": "pass", "appears": 30 * MINUTE}],
+        required=["test"],
+    )
+    repo.run("bash", "-c", PUSH)  # the checks' seconds count from a push
+
+    done = repo.wait("--until", "green", *SLOWLY)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert repo.waited() >= 30 * MINUTE
+
+
+def test_the_15_minutes_start_when_nothing_else_is_running(repo: Repo):
+    repo.github(checks=[{"name": "build", "bucket": "pass", "after": 20 * MINUTE}], required=["build", "test"])
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
+
+    done = repo.wait("--until", "green", "--interval", "60")
+
+    assert_never_appeared(repo, done)
+    assert 35 * MINUTE <= repo.waited() <= 37 * MINUTE
+
+
+def test_the_15_minutes_start_again_for_a_new_head(repo: Repo):
+    repo.github(checks=[], required=["test"])
+    repo.at(10 * MINUTE, PUSH)
+
+    done = repo.wait("--until", "green", "--interval", "60")
+
+    assert_never_appeared(repo, done)
+    assert 25 * MINUTE <= repo.waited() <= 27 * MINUTE
+
+
+def test_any_change_says_that_a_required_check_has_not_appeared_and_goes_on(repo: Repo):
+    repo.github(checks=[], required=["test"])
+
+    done = repo.wait("--until", "any-change", *SLOWLY)
+
+    assert repo.waited() > STILL_WAITING, done.stdout
+    assert done.stdout.count("required check has not appeared") == 1 and ": test" in done.stdout
+    assert len(done.stdout.splitlines()) == 1
+
+
+@pytest.mark.parametrize("until", ["green", "ready", "any-change"])
+def test_a_running_check_gets_one_line_after_30_minutes_and_is_still_waited_for(repo: Repo, until: str):
+    repo.github(checks=[{"name": "test", "bucket": "pass", "after": 40 * MINUTE}], review=GREPTILE)
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
+
+    done = repo.wait("--until", until, *SLOWLY)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert repo.waited() >= 40 * MINUTE
+    first, last = done.stdout.splitlines()
+    assert f"still running on {repo.head()} after 30 minutes: test https://" in first
+    assert " on " + repo.head() in last and "1 pass" in last
+
+
+def test_a_check_that_runs_for_less_than_30_minutes_gets_no_line(repo: Repo):
+    repo.github(checks=[{"name": "test", "bucket": "pass", "after": 28 * MINUTE}])
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
+
+    done = repo.wait("--until", "green", *SLOWLY)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert len(done.stdout.splitlines()) == 1
+
+
+def test_a_check_that_ran_long_before_the_watcher_started_is_named_once(repo: Repo):
+    repo.github(checks=[{"name": "test", "bucket": "pass", "after": 32 * MINUTE}])
+    repo.run("bash", "-c", PUSH)  # the check's seconds count from a push
+    repo.clock.write_text(str(31 * MINUTE))
+    repo.pull_request_at(31 * MINUTE + 30, comments=[said("someone", "A remark")])
+
+    first = repo.wait("--until", "any-change")
+    second = repo.wait("--until", "green")
+
+    assert f"still running on {repo.head()} after 30 minutes: test" in first.stdout
+    assert second.returncode == 0 and "still running" not in second.stdout, second.stdout
+
+
+def test_a_check_that_stays_queued_is_named_too(repo: Repo):
+    repo.github(checks=[{"name": "test", "bucket": "pending", "started": None}])
+
+    done = repo.wait("--until", "green", *SLOWLY)
+
+    assert repo.waited() > STILL_WAITING, done.stdout
+    assert done.stdout.count(f"still running on {repo.head()} after 30 minutes: test") == 1
+    assert len(done.stdout.splitlines()) == 1
+
+
+@pytest.mark.parametrize("until", ["green", "ready"])
+def test_a_merge_state_that_stays_unknown_is_said_after_30_minutes(repo: Repo, until: str):
+    repo.github(review=GREPTILE)
+    repo.pull_request(mergeStateStatus="UNKNOWN")
+
+    done = repo.wait("--until", until, *SLOWLY)
+
+    assert repo.waited() > STILL_WAITING, done.stdout
+    assert done.stdout.count("GitHub has not worked out whether") == 1
+    assert len(done.stdout.splitlines()) == 1
 
 
 # GitHub is read whole: a list comes in pages, and the one thing that matters can be on any.
@@ -291,10 +424,9 @@ def test_a_required_check_on_a_later_page_of_the_rules_is_waited_for(repo: Repo)
     others = [{"type": "deletion", "parameters": {"number": n}} for n in range(130)]
     repo.github(checks=[{"name": "lint", "bucket": "pass"}], rules=others, required=["test"])
 
-    done = repo.wait("--until", "green", "--interval", "60")
+    done = repo.wait("--until", "green", *SLOWLY)
 
-    assert repo.waited() > STILL_WAITING, done.stdout
-    assert done.stdout == ""
+    assert_never_appeared(repo, done)
 
 
 def test_the_oldest_of_many_threads_still_blocks_ready(repo: Repo):
@@ -353,10 +485,9 @@ def test_a_base_branch_with_any_legal_name_gets_its_own_rules(repo: Repo, base: 
     repo.pull_request(baseRefName=base)
     repo.github(checks=[{"name": "lint", "bucket": "pass"}], required=["test"])
 
-    done = repo.wait("--until", "green", "--interval", "60")
+    done = repo.wait("--until", "green", *SLOWLY)
 
-    assert repo.waited() > STILL_WAITING, done.stdout
-    assert done.stdout == ""
+    assert_never_appeared(repo, done)
 
 
 def test_a_push_in_the_middle_of_a_poll_does_not_say_that_the_old_commit_has_no_checks(repo: Repo):
@@ -394,11 +525,10 @@ def test_a_network_drop_while_the_required_checks_are_read_is_not_none_required(
     repo.github(checks=[{"name": "lint", "bucket": "pass"}], **{"required" if call == RULESETS else "protection": ["test"]})
     repo.road({"calls": [call], "stderr": NO_NETWORK, "times": 5})  # as often as gh is tried in one poll
 
-    done = repo.wait("--until", "green", "--interval", "60")
+    done = repo.wait("--until", "green", *SLOWLY)
 
     assert repo.applied() == 5
-    assert repo.waited() > STILL_WAITING, done.stdout
-    assert done.stdout == ""
+    assert_never_appeared(repo, done)
 
 
 @pytest.mark.parametrize("call", [RULESETS, CLASSIC, THREADS, "statusCheckRollup"])
@@ -498,11 +628,10 @@ def test_an_empty_answer_about_the_required_checks_is_not_none_required(repo: Re
     repo.github(checks=[{"name": "lint", "bucket": "pass"}], **{"required" if call == RULESETS else "protection": ["test"]})
     repo.road({"calls": [call], "stdout": "", "stderr": "", "exit": 0, "times": 1})
 
-    done = repo.wait("--until", "green", "--interval", "60")
+    done = repo.wait("--until", "green", *SLOWLY)
 
     assert repo.applied() == 1
-    assert repo.waited() > STILL_WAITING, done.stdout
-    assert done.stdout == ""
+    assert_never_appeared(repo, done)
 
 
 def test_a_network_drop_while_the_repo_is_looked_up_is_not_no_repo(repo: Repo):
@@ -672,3 +801,371 @@ def test_a_state_that_cannot_be_saved_is_a_fault_of_the_setup(repo: Repo, until:
     assert done.returncode == 2, done.stdout + done.stderr
     assert "cannot write its state in" in done.stdout
     assert "green on" not in done.stdout
+
+
+# Every event is reported once, also across restarts.
+
+RUN = "https://github.com/eval-owner/ledger/actions/runs/"
+
+
+def ran(name: str = "test", bucket: str = "pass", run: int = 1, **more: object) -> dict:
+    """A check as its run number `run` left it: a re-run has a page and times of its own."""
+    started = None if bucket == "pending" else f"2026-01-01T0{run}:00:00Z"
+    return {"name": name, "bucket": bucket, "link": f"{RUN}{run}", "started": started, "ended": f"2026-01-01T0{run}:30:00Z", **more}
+
+
+def state_file(repo: Repo) -> Path:
+    return repo.work.parent / f".local/state/pr-wait/eval-owner__ledger__{repo.number}.json"
+
+
+@pytest.mark.parametrize("before", ["fail", "pass"])
+def test_the_second_finish_after_a_re_run_is_reported(repo: Repo, before: str):
+    repo.github(checks=[ran(bucket="pending")])
+    repo.github_at(40, checks=[ran(bucket=before)])
+    first = repo.wait("--until", "any-change")
+    repo.github(checks=[ran(bucket="pending", run=2)])
+    repo.github_at(int(repo.waited()) + 40, checks=[ran(run=2)])
+
+    second = repo.wait("--until", "any-change")
+
+    assert ("check failed: test" if before == "fail" else f"checks finished on {repo.head()}: 1 pass") in first.stdout, first.stdout
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert f"checks finished on {repo.head()}: 1 pass" in second.stdout
+
+
+def test_a_re_run_that_finished_while_no_watcher_ran_is_reported_once(repo: Repo):
+    repo.github(checks=[ran()])
+    assert repo.wait("--until", "green").returncode == 0
+    repo.github(checks=[ran(run=2)])
+
+    second = repo.wait("--until", "any-change")
+    third = repo.wait("--until", "any-change", *SLOWLY)
+
+    assert f"checks finished on {repo.head()}: 1 pass" in second.stdout, second.stdout
+    assert third.stdout == ""
+
+
+def test_a_second_finish_during_one_wait_is_reported_in_the_same_words(repo: Repo):
+    """`ready` waits for a review, while the checks finish, run again and finish again."""
+    repo.github(checks=[ran(bucket="pending")])
+    repo.github_at(40, checks=[ran()])
+    repo.github_at(120, checks=[ran(run=2, bucket="pending")])
+    repo.github_at(180, checks=[ran(run=2)])
+    repo.github_at(260, checks=[ran(run=3, bucket="fail")])
+
+    done = repo.wait("--until", "ready")
+
+    assert done.stdout.count(f"checks finished on {repo.head()}: 1 pass") == 2, done.stdout
+
+
+def test_a_check_that_fails_again_on_the_same_page_is_reported_again(repo: Repo):
+    repo.github(checks=[ran()])
+    assert repo.wait("--until", "green").returncode == 0
+    repo.github(checks=[ran(bucket="fail", run=2, link=RUN)])
+    first = repo.wait("--until", "any-change")
+    repo.github(checks=[ran(bucket="fail", run=3, link=RUN)])
+
+    second = repo.wait("--until", "any-change")
+
+    assert "check failed: test" in first.stdout and "check failed: test" in second.stdout, second.stdout
+
+
+def test_the_first_finish_is_reported_when_the_watcher_starts_right_after_a_push(repo: Repo):
+    """The required check is there and done on the first poll, the others are still to come."""
+    repo.github(checks=[{"name": "label", "bucket": "pass"}, {"name": "test", "bucket": "pass", "appears": 30, "after": 200}], required=["label"])
+    repo.run("bash", "-c", PUSH)  # the checks' seconds count from a push
+
+    done = repo.wait("--until", "any-change")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"checks finished on {repo.head()}: 2 pass" in done.stdout
+    assert repo.waited() >= 200
+
+
+@pytest.mark.parametrize("cancelled", [
+    ran(bucket="cancel", run=1, event="push"),  # cancelled by the run for the pull request
+    ran(bucket="cancel", run=3, event="push", ended="2026-01-01T03:00:00Z"),  # its start is noted when it is cancelled, so later
+    ran(bucket="cancel", run=3, ended="2026-01-01T03:00:00Z"),  # the same workflow and event
+    ran(bucket="cancel", run=1, event="push", ended="2026-01-01T06:00:00Z"),  # slow to stop
+])
+def test_a_cancelled_duplicate_gives_way_to_its_replacement(repo: Repo, cancelled: dict):
+    replacement = ran(run=2, ended="2026-01-01T05:00:00Z")
+    repo.github(checks=[cancelled, {**replacement, "bucket": "pending", "started": "2026-01-01T02:00:00Z"}], required=["test"])
+    repo.github_at(60, checks=[cancelled, replacement])
+
+    done = repo.wait("--until", "green")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"green on {repo.head()}: 1 pass" in done.stdout
+    assert repo.waited() >= 60
+
+
+@pytest.mark.parametrize("event", ["push", "pull_request"])
+def test_a_run_cancelled_after_another_one_passed_still_counts(repo: Repo, event: str):
+    repo.github(checks=[ran(event=event), ran(bucket="cancel", run=2)], required=["test"])
+
+    done = repo.wait("--until", "green")
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "required check failed: test" in done.stdout
+
+
+@pytest.mark.parametrize("login", ["some-reviewer", "github-actions"])
+@pytest.mark.parametrize("state", ["COMMENTED", "CHANGES_REQUESTED"])
+def test_a_review_by_another_bot_that_has_only_a_text_is_reported(repo: Repo, login: str, state: str):
+    review = said(login, "Please round the total", state=state, commit={"oid": "0" * 40})
+    review["author"]["__typename"] = "Bot"
+    repo.pull_request_at(40, reviews=[review])
+
+    done = repo.wait("--until", "any-change")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert f"review from {login} ({state.lower().replace('_', ' ')}): Please round the total" in done.stdout
+
+
+def test_what_came_while_no_watcher_ran_is_reported_at_the_next_start(repo: Repo):
+    old, new = said("someone", "An old remark"), said("someone", "A new remark", 2)
+    review = said("someone", "Look at the total", 3, state="COMMENTED", commit={"oid": "0" * 40})
+    repo.pull_request(comments=[old])
+    assert repo.wait("--until", "green").returncode == 0
+    repo.pull_request(comments=[old, new], reviews=[review])
+    repo.clock.write_text(str(5.5 * 60 * MINUTE))
+
+    second = repo.wait("--until", "any-change")
+    third = repo.wait("--until", "any-change", *SLOWLY)
+
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert "A new remark" in second.stdout and "Look at the total" in second.stdout
+    assert "An old remark" not in second.stdout
+    assert third.stdout == ""
+
+
+def test_after_6_hours_one_line_says_that_older_events_are_not_replayed(repo: Repo):
+    repo.pull_request(comments=[said("someone", "An old remark")])
+    assert repo.wait("--until", "green").returncode == 0
+    repo.pull_request(comments=[said("someone", "An old remark"), said("someone", "A new remark", 2)])
+    repo.clock.write_text(str(6.5 * 60 * MINUTE))
+
+    second = repo.wait("--until", "any-change", *SLOWLY)
+    third = repo.wait("--until", "any-change", *SLOWLY)
+
+    line, = second.stdout.splitlines()
+    assert "older events are not replayed" in line and "6 hours" in line
+    assert f"/pull/{repo.number}" in line
+    assert third.stdout == ""
+
+
+def test_the_line_about_older_events_waits_for_a_poll_that_works(repo: Repo):
+    assert repo.wait("--until", "green").returncode == 0
+    repo.clock.write_text(str(6.5 * 60 * MINUTE))
+    repo.road({"calls": ["api"], "stderr": BAD_GATEWAY})
+    second = repo.wait("--until", "green")
+    repo.run("rm", ".git/road/gh")
+
+    third = repo.wait("--until", "green")
+
+    assert second.returncode == 1 and "not replayed" not in second.stdout, second.stdout
+    assert third.returncode == 0 and "older events are not replayed" in third.stdout, third.stdout
+
+
+def test_a_first_run_says_nothing_about_older_events(repo: Repo):
+    done = repo.wait("--until", "green")
+
+    assert len(done.stdout.splitlines()) == 1
+
+
+@pytest.mark.parametrize("first", ["OPEN", "CLOSED"])
+def test_old_comments_are_not_new_after_a_pull_request_was_closed_and_reopened(repo: Repo, first: str):
+    old, new = said("someone", "An old remark"), said("someone", "A new remark", 2)
+    repo.pull_request(state=first, comments=[old])
+    repo.wait("--until", "green")
+    repo.pull_request(state="CLOSED")
+    closed = repo.wait("--until", "any-change")
+    repo.pull_request(state="OPEN", comments=[old, new])
+
+    done = repo.wait("--until", "any-change")
+
+    assert closed.returncode == 1 and "closed without merging" in closed.stdout
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "A new remark" in done.stdout and "An old remark" not in done.stdout
+
+
+@pytest.mark.parametrize("state, code", [("CLOSED", 1), ("MERGED", 0)])
+def test_a_comment_that_came_with_the_end_is_reported(repo: Repo, state: str, code: int):
+    repo.pull_request_at(40, state=state, comments=[said("someone", "We do this in another way")])
+
+    done = repo.wait("--until", "any-change")
+
+    assert done.returncode == code, done.stdout + done.stderr
+    first, last = done.stdout.splitlines()
+    assert "comment from someone: We do this in another way" in first
+    assert f"/pull/{repo.number}" in last
+
+
+@pytest.mark.parametrize("state", [
+    '{"reported": ["c:IC_1"], "summaries": {}, "base_oid": null, "merge_state": null}',  # of the version before
+    '{"version": 999, "reported": []}', '{"version": 2}', "[]", "null", "7", '{"reported": 7}', "not JSON", "",
+])
+def test_a_state_of_another_version_or_shape_starts_afresh(repo: Repo, state: str):
+    repo.pull_request(comments=[said("someone", "An old remark")])
+    state_file(repo).parent.mkdir(parents=True)
+    state_file(repo).write_text(state)
+    repo.pull_request_at(40, comments=[said("someone", "An old remark"), said("someone", "A new remark", 2)])
+
+    done = repo.wait("--until", "any-change")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "Traceback" not in done.stderr
+    lost, new = done.stdout.splitlines()
+    assert "older events are not replayed" in lost
+    assert "A new remark" in new
+
+
+# The base branch: silence means that it did not move into this pull request's files.
+
+COMPARE = "/compare/"
+TOUCHED = "tests/test_report.py"  # a file of the pull request
+
+
+def moves_base(repo: Repo, change: str) -> str:
+    """The command that pushes a commit with this shell `change` to main."""
+    clone, script = repo.work.parent / "someone", repo.work / ".git/move-base.sh"
+    script.write_text(f"""set -euo pipefail
+git clone -q -b main .git/origin.git {clone}
+cd {clone}
+{change}
+git add -A
+git -c user.name=Someone -c user.email=someone@example.com commit -qm 'chore: Move on'
+git push -q origin main
+""")
+    return f"bash {script}"
+
+
+@pytest.mark.parametrize("change, where", [
+    (f"echo '# more' >> {TOUCHED}", TOUCHED),
+    (f"git mv {TOUCHED} tests/test_months.py", TOUCHED),  # the new name is not in the pull request
+    # More files than GitHub lists, with one of the pull request's among the first.
+    ("mkdir -p z && touch z/{1..400}.py && echo '# more' >> ledger/cli.py", "ledger/cli.py"),
+])
+def test_a_base_that_moved_into_this_pull_requests_files_is_reported(repo: Repo, change: str, where: str):
+    repo.at(40, moves_base(repo, change))
+
+    done = repo.wait("--until", "any-change")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "main moved to" in done.stdout and "touches files in this PR" in done.stdout and where in done.stdout
+
+
+def test_a_base_that_moved_elsewhere_is_not_reported(repo: Repo):
+    repo.at(40, moves_base(repo, "echo more > elsewhere.md"))
+
+    done = repo.wait("--until", "any-change", *SLOWLY)
+
+    assert done.stdout == ""
+
+
+def test_a_base_that_moved_into_a_pull_request_of_more_than_300_files_is_reported(repo: Repo):
+    repo.run("bash", "-c", "mkdir -p a && touch a/file-{1..320}.py && git add -A && git commit -qm 'feat: Many files' && git push -q origin work")
+    repo.at(40, moves_base(repo, f"echo '# more' >> {TOUCHED}"))
+
+    done = repo.wait("--until", "any-change")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "touches files in this PR" in done.stdout and TOUCHED in done.stdout
+
+
+def test_a_base_that_moved_by_more_files_than_github_lists_says_so(repo: Repo):
+    repo.at(40, moves_base(repo, f"mkdir -p a && touch a/{{1..320}}.py && echo '# more' >> {TOUCHED}"))
+
+    done = repo.wait("--until", "any-change")
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "main moved to" in done.stdout and "could not be compared" in done.stdout
+
+
+@pytest.mark.parametrize("call", [COMPARE, "/files"])
+def test_a_base_that_moved_and_cannot_be_compared_is_said_once(repo: Repo, call: str):
+    repo.at(40, moves_base(repo, f"echo '# more' >> {TOUCHED}"))
+    repo.road({"calls": [call], "since": 40, "stderr": "gh: Not Found (HTTP 404)\n"})
+
+    first = repo.wait("--until", "any-change")
+    second = repo.wait("--until", "any-change", *SLOWLY)
+
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert "main moved to" in first.stdout and "could not be compared" in first.stdout and "Not Found" in first.stdout
+    assert "main moved" not in second.stdout
+
+
+@pytest.mark.parametrize("call", [COMPARE, "/files"])
+@pytest.mark.parametrize("answer", [{"stderr": BAD_GATEWAY, "times": 7}, {"stdout": "", "stderr": "", "exit": 0, "times": 1}])
+def test_an_error_does_not_lose_that_the_base_moved(repo: Repo, call: str, answer: dict):
+    repo.at(40, moves_base(repo, f"echo '# more' >> {TOUCHED}"))
+    repo.road({"calls": [call], "since": 40, **answer})
+
+    done = repo.wait("--until", "any-change")
+
+    assert repo.applied() == answer["times"]
+    assert "touches files in this PR" in done.stdout and TOUCHED in done.stdout
+
+
+# The help, the skill and the script agree on what an exit code means.
+
+FAILS, GONE = {"name": "test", "bucket": "fail"}, {"stderr": NO_NETWORK}
+THREAD = {"id": "PRRT_open", "path": "report.py", "line": 1, "body": "A question"}
+GREEN = {
+    (0, "its checks passed"): lambda repo: None,
+    (0, "the PR merged"): lambda repo: repo.pull_request(state="MERGED"),
+    (1, "a check failed"): lambda repo: repo.github(checks=[FAILS]),
+    (1, "a required check never appeared"): lambda repo: repo.github(required=["build"]),
+    (1, "no CI check appeared"): lambda repo: repo.github(checks=[]),
+    (1, "the branch conflicts with its base"): lambda repo: repo.pull_request(mergeStateStatus="DIRTY"),
+    (1, "the PR closed"): lambda repo: repo.pull_request(state="CLOSED"),
+    (1, "GitHub gave no answer"): lambda repo: repo.road({"calls": ["api"], **GONE}),
+    (2, "a fault of the setup, which says nothing about the PR"): lambda repo: repo.env.update(HOME="/dev/null"),
+}
+OUTCOMES = {
+    "green": GREEN,
+    "ready": {
+        **{key: case for key, case in GREEN.items() if key != (0, "its checks passed")},
+        (0, "its checks passed, a review bot reviewed it and no thread is unresolved"): lambda repo: repo.github(review=GREPTILE),
+        (1, "a thread is unresolved"): lambda repo: repo.github(review=GREPTILE, threads=[THREAD]),
+        (1, "the branch is behind its base"): lambda repo: (repo.github(review=GREPTILE), repo.pull_request(mergeStateStatus="BEHIND")),
+    },
+    "any-change": {
+        (0, "an event came, which is no sign that the PR can merge"): lambda repo: repo.github_at(40, checks=[FAILS]),
+        **{key: GREEN[key] for key in [(0, "the PR merged"), (1, "the PR closed"), (1, "GitHub gave no answer"),
+                                       (2, "a fault of the setup, which says nothing about the PR")]},
+    },
+}
+
+
+def outcomes(cells: dict[tuple[str, int], str]) -> dict[str, set[tuple[int, str]]]:
+    """What a text says each exit code means, for each way of waiting."""
+    return {until: {(code, " ".join(one.split())) for (of, code), cell in cells.items() if of == until for one in cell.split(";")} for until in OUTCOMES}
+
+
+def test_the_help_and_the_skill_name_the_same_outcomes_for_each_exit_code(repo: Repo):
+    told = repo.run(str(ZAE / "skills/babysit-pr/scripts/pr-wait"), "--help").stdout
+    in_help = {}
+    for block in re.split(r"\n  --until ", told.split("\nExit codes")[1].split("\n\n")[0])[1:]:
+        until, lines = block.split("\n", 1)
+        for code, text in re.findall(r"^    (\d)  (.+(?:\n       .+)*)", lines, re.MULTILINE):
+            in_help[until.strip(), int(code)] = text
+    rows = [[cell.strip().replace("`", "") for cell in line.strip("|").split("|")]
+            for line in (ZAE / "skills/babysit-pr/SKILL.md").read_text().splitlines() if line.startswith("|")]
+    ways = [cell.removeprefix("--until ") for cell in rows[0][1:]]
+    in_skill = {(until, int(row[0])): cell for row in rows[2:] for until, cell in zip(ways, row[1:], strict=True)}
+
+    proven = {until: set(cases) for until, cases in OUTCOMES.items()}
+    assert outcomes(in_help) == proven
+    assert outcomes(in_skill) == proven
+
+
+@pytest.mark.parametrize("until, code, outcome", [(until, *key) for until, cases in OUTCOMES.items() for key in cases])
+def test_the_script_exits_with_the_code_that_the_help_gives(repo: Repo, until: str, code: int, outcome: str):
+    OUTCOMES[until][code, outcome](repo)
+
+    done = repo.wait("--until", until, *(SLOWLY if "never" in outcome else ()))
+
+    assert done.returncode == code, done.stdout + done.stderr
+    assert done.stdout
