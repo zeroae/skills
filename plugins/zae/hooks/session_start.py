@@ -227,10 +227,12 @@ class Session(NamedTuple):
 def checkout(folder: Path) -> tuple[Path, Path] | tuple[None, None]:
     """The root of the checkout that folder is in, and its repo's main checkout: the
     same folder, except in a linked worktree. Read from git's files and not asked of
-    git, so a slow git cannot hide which settings count. folder need not exist."""
+    git, so a slow git cannot hide which settings count. folder need not exist, and a
+    `.git` that cannot be read counts as none: `os.path.isfile` answers no, where
+    `Path.is_file` raises up to Python 3.13."""
     for root in (folder, *folder.parents):
         dot_git = root / ".git"
-        if (dot_git / "HEAD").is_file():
+        if os.path.isfile(dot_git / "HEAD"):
             return root, root
         try:
             pointer = os.fsdecode(dot_git.read_bytes())  # a path need not be UTF-8
@@ -275,15 +277,13 @@ def working_folder(host: str, payload: dict) -> Path | None:
 
 def start_folder(folder: Path, project: Path | None) -> Path:
     """The folder the session started in: project, the one Claude Code names, which
-    stays the same after a `cd`. It also stays the same after the session moved to a
-    worktree, whose settings count from then on: then, and when no project is named,
-    it is the root of the checkout that folder is in."""
+    stays the same after a `cd`. Only once the session moved to another worktree of the
+    same repo do that one's settings count. Then, and when no project is named, it is
+    the root of the checkout that folder is in."""
     root, main = checkout(folder)
     if project is not None:
         project_root, project_main = checkout(project)
-        same_checkout = root is not None and root == project_root
-        moved = main is not None and main == project_main and not same_checkout
-        if same_checkout or (project in (folder, *folder.parents) and not moved):
+        if main is None or main != project_main or root == project_root:
             return project
     return root or folder
 
@@ -402,10 +402,12 @@ def installed(plugin: str, session: Session) -> bool:
             continue
         if entry.get("scope") in ("user", "managed"):
             return True
-        where = entry.get("projectPath")
-        if isinstance(where, str) and session.start is not None:
-            if Path(where) == session.start or session.main is not None and checkout(Path(where))[1] == session.main:
-                return True
+        try:
+            where = Path(entry["projectPath"]).resolve()
+        except (OSError, ValueError, KeyError, TypeError):  # ValueError: a NUL in the path
+            continue
+        if where == session.start or session.main is not None and checkout(where)[1] == session.main:
+            return True
     return False
 
 
@@ -435,7 +437,7 @@ def context(session: Session, plugin_root: Path) -> str:
     parts = [skill_list(plugin_root, session.host), "## Agent skills (zae)"]
     for title, name, summary in SECTIONS:
         own = repo / "docs" / "agents" / name if repo is not None and name in OVERRIDABLE else None
-        if own is not None and own.is_file():
+        if own is not None and os.path.isfile(own):
             heading = first_heading(own)
             summary, path = (f"This repo's own: {heading}." if heading else "This repo's own."), own
         else:
@@ -462,7 +464,7 @@ def languages(session: Session) -> list[Language]:
     where += folders(session.repo) if session.repo is not None else []
     found = []
     for language in LANGUAGES:
-        marked = any((folder / marker).is_file() for folder in where for marker in language.markers)
+        marked = any(os.path.isfile(folder / marker) for folder in where for marker in language.markers)
         if not marked and language.name == "TypeScript":
             marked = any(mentions_typescript(folder / "package.json") for folder in where)
         if marked:
@@ -546,8 +548,8 @@ def analyzer_gap(stand_in: str, rustup: str, language: Language, session: Sessio
 
 def go_programs(session: Session) -> Path:
     """The folder that `go install` puts programs in. go is asked outside any module and
-    with its own version, since a module can make it download another one first. Without
-    an answer, Go's variables and its default say it."""
+    with its own version, since a module can make it download another one first. When
+    it fails, Go's variables and its default say it. Raises TimeoutExpired."""
     gobin, gopath = os.environ.get("GOBIN", ""), os.environ.get("GOPATH", "")
     if go := shutil.which("go"):
         try:
@@ -557,14 +559,14 @@ def go_programs(session: Session) -> Path:
             )
             if answer.returncode == 0:
                 gobin, gopath = os.fsdecode(answer.stdout).splitlines()
-        except (OSError, ValueError, subprocess.SubprocessError):  # ValueError: not two lines
+        except (OSError, ValueError):  # ValueError: not two lines
             pass
     return Path(gobin) if gobin else Path(gopath.split(os.pathsep)[0] or Path.home() / "go") / "bin"
 
 
 def server_gap(language: Language, session: Session) -> str:
     """Why the language server will not start here, with what fixes it; empty when it will,
-    or when that is unknown. Raises TimeoutExpired when rustup gives no answer."""
+    or when that is unknown. Raises TimeoutExpired when rustup or go gives no answer."""
     server = language.server
     found = shutil.which(server)
     if found is not None:
@@ -601,7 +603,8 @@ def tools(session: Session) -> str:
         try:
             gaps.append(server_gap(language, session))
         except subprocess.TimeoutExpired:
-            parts.append(f"Not checked, because rustup took too long: whether `{language.server}` is installed here.")
+            asked = "go" if language.name == "Go" else "rustup"
+            parts.append(f"Not checked, because {asked} took too long: whether `{language.server}` is installed here.")
         missing += [f"- {language.name}: {gap}" for gap in gaps if gap]
     if session.repo is not None and shutil.which("git-cliff") is None and shutil.which("uvx") is None:
         tags = has_tags(session.repo, session.time_left())
