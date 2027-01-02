@@ -37,20 +37,22 @@ Some of its lines need you:
   caused it. Otherwise leave the PR unmerged and tell the user the check, the
   cause, and what they can do.
 - `<bot>'s review check failed`, `was cancelled`, `timed out`, `went stale`, `was
-  skipped` or `ended neutral`: open the link, for each bot with such a line.
+  skipped` or `ended neutral`, and `required check failed` with a bot's review
+  check: open the link, for each bot with such a line.
   - **The bot did review** (Greptile fails its check for a score below the
     team's limit): handle its findings as below. A push that fixes them brings
     the next review, so wait for that one with `--until ready`. When nothing
-    needed a push, run `--until ready --handled <bot>`: the review counts in
-    spite of its check, and the wait goes on for everything else. Repeat each
-    `--handled` on later `ready` runs, and leave it out after a push. When that
-    run stops for the bot again, its lines say why:
-    - `--handled <bot> did not count`: the lines above it are new, or there was a
-      push. Read what the bot has done since, and go by this list again.
-    - `required check failed` with the bot's check: the base branch requires it,
-      so GitHub blocks the merge too. Leave the PR unmerged and tell the user the
-      check and what it asks for.
-    - Neither: the bot left no review of this head, as in the next item.
+    needed a push:
+    - `required check failed` named the bot's check, and it has not passed since:
+      GitHub blocks the merge until it does. Leave the PR unmerged and tell the
+      user the check and what it asks for.
+    - Otherwise run `--until ready --handled <bot>`: the review counts in spite of
+      its check, and the wait goes on for everything else. Repeat each `--handled`
+      on later `ready` runs, and leave it out after a push. When that run stops
+      with `--handled <bot> did not count`, the line says why: read what the bot
+      has written on this head, and go by this list again. When it stops for the
+      bot without that line, the bot left no review of this head, as in the next
+      item.
   - **The review did not take place**: ask the bot for one, as below.
   - **The bot cannot review** (a spending limit, say): leave the PR unmerged, and
     tell the user the bot, its reason, and what they can do.
@@ -79,11 +81,12 @@ event work out the seconds left anew. Stop waiting when each bot has reviewed or
 ended its check again without a review, when no seconds are left (`timeout 0` has
 no limit), or on exit code 124.
 
-- **Each has reviewed:** handle the reviews as for a bot that did review, and go
-  on with `--until ready` and a `--handled` for each of them.
+- **Each has reviewed:** go on as under "The bot did review" above.
 - **One has not,** or one that you asked before on this head needs a review still:
-  leave the PR unmerged, and tell the user the bot, its reason when it gave one,
-  and what they can do.
+  first handle the reviews that did come. A push for them brings a new head, on
+  which you may ask the other bot again. When nothing needed a push, leave the PR
+  unmerged, and tell the user the bot, its reason when it gave one, and what they
+  can do.
 
 `pr-wait` stops with `no CI checks on <sha>` when 60 seconds pass without one.
 Find out whether CI runs for this PR: the triggers and filters of the

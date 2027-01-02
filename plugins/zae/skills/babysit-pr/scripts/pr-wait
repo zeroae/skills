@@ -65,9 +65,11 @@ Correctness Check"):
   no check              reviewed with a review of the head, or the bot's summary of it
 With --handled <bot>, a check that failed, was cancelled, timed out, went stale, was
 skipped or ended neutral stops ready no more, when the bot left a review or a summary of
-the head: the agent has handled it. That ends with a push, and when this run tells
-something new from the bot. It changes nothing else that ready asks for: a failed check
-that the base branch requires still stops it, because GitHub blocks that merge too.
+the head: the agent has handled it. It does not count, and the last line says why, when
+this run tells something new from the bot, when the head changed since the last run or
+during this one, when the last run saw the PR closed only, or when older events are not
+replayed. It changes nothing else that ready asks for: a failed check that the base
+branch requires still stops it, because GitHub blocks that merge too.
 A review has a text of its own or starts a thread. GitHub shows a reply in a thread
 as a review too, and that one does not count. A check that someone else's app or
 workflow runs is CI, whatever its name.
@@ -150,8 +152,8 @@ STATUS_BOTS = ("github-actions", "vercel", "netlify", "railway", "cloudflare")
 STALE_STATE_SECONDS = 6 * 3600
 # What the state file holds, by version. Count up when the meaning of a key changes:
 # a state of another version starts afresh.
-STATE_VERSION = 4
-STATE_SHAPE = {"saved": (int, float), "reported": list, "bots": list, "summaries": dict, "opened": bool, "base_oid": (str, type(None)), "merge_state": (str, type(None))}
+STATE_VERSION = 5
+STATE_SHAPE = {"saved": (int, float), "reported": list, "bots": list, "summaries": dict, "head": (str, type(None)), "base_oid": (str, type(None)), "merge_state": (str, type(None))}
 MAX_FAILED_POLLS = 10
 # A head with no CI check after this long gets none: GitHub registers the first
 # one within seconds of a push.
@@ -539,7 +541,9 @@ class GitHub:
         # reviewed a commit before this head.
         self.behind: dict[tuple[str, str], int | None] = {}
         self.earlier: dict[str, frozenset[str]] = {}
-        self.heads: set[str] = set()  # every head that an answer named, also in a poll that counted for nothing
+        # Every head that an answer named, also in a poll that counted for nothing, and the one
+        # that the last run saw: None when it saw the pull request closed only.
+        self.heads: set[str | None] = set()
 
     def read(self, base_before: str | None) -> Snapshot:
         """One poll. Raises Moved when the pull request changed under it, and GhError
@@ -753,7 +757,7 @@ class Watcher:
     def __init__(self, repo: str, pr: int, until: str, interval: int, handled: Sequence[str]) -> None:
         self.repo, self.pr, self.until, self.interval = repo, pr, until, interval
         self.handled = frozenset(handled)  # the bots whose review of the head the agent has handled
-        self.overtaken: set[str] = set()  # the bots that did something since, or got a new head
+        self.news: set[str] = set()  # the bots of which this run found something new
         self.github = GitHub(repo, pr)
         self.path = state_path(repo, pr)
         # Why there is no state to go on from, when there was one.
@@ -764,7 +768,9 @@ class Watcher:
         state = self.load()
         # First run for this PR: record what exists and report nothing.
         self.baseline = state is None
-        self.state: Json = state or {"reported": [], "summaries": {}, "opened": False, "base_oid": None, "merge_state": None}
+        if state:
+            self.github.heads.add(state["head"])
+        self.state: Json = state or {"reported": [], "summaries": {}, "head": None, "base_oid": None, "merge_state": None}
         self.reported: set[str] = set(self.state["reported"])
         self.printed: set[str] = set()
         self.events = 0
@@ -928,7 +934,7 @@ class Watcher:
                 ]))
                 self.emit(key, f"{bot} finished on {short}{': ' + detail if detail else ''}{tag}")
             if key not in self.reported:  # a new run of its check, which a later poll tells
-                self.overtaken.add(bot)
+                self.news.add(bot)
             if advisory or key not in self.reported:
                 continue
             # Also on the first look at the checks of a PR that was reopened, which prints no line
@@ -942,21 +948,30 @@ class Watcher:
             for c in summaries:
                 new, old = digest(c["body"]), self.state["summaries"].get(c["id"])
                 self.state["summaries"][c["id"]] = new
-                if old != new and not covered:
-                    text = verdict_line(c["body"]) or snippet(c["body"])
-                    self.tell(f"summary:{c['id']}:{new}", f"{bot} summary changed on {short}: {text} {c['url']}")
+                if old != new and not covered:  # also when it goes back to an earlier text
+                    self.events += 1
+                    self.say(f"{bot} summary changed on {short}: {verdict_line(c['body']) or snippet(c['body'])} {c['url']}")
             if self.events > events:
-                self.overtaken.add(bot)
+                self.news.add(bot)
         self.prev_stops = seen_stops
         return stops
+
+    def unhandled(self, bot: str) -> str:
+        """Why `--handled` does not count for this bot in this run, if it does not: the bot can
+        have written what the agent has not seen. Every reason stands here."""
+        return "; ".join(filter(None, [
+            f"older events are not replayed, because {self.lost}" if self.lost else "",
+            "the last run saw this PR closed only" if None in self.github.heads else "",
+            "the head changed since the last run or during this one" if len(self.github.heads - {None}) > 1 else "",
+            f"this run found something new from {bot}" if bot in self.news else "",
+        ]))
 
     def decide(self, now: Snapshot) -> None:
         """Report what is new in the snapshot, and stop when the wait is over."""
         self.events = 0
         self.printed.clear()
-        if self.lost:
+        if self.lost and self.baseline:  # the first look of this run
             self.say(f"older events are not replayed: {self.lost}. Read the comments, reviews and checks on {now.url}")
-            self.lost = ""
         unresolved = self.hear(now)
         if now.state == "MERGED":
             self.finish(0, [f"merged: {now.url}"])
@@ -982,8 +997,8 @@ class Watcher:
             self.state["base_oid"] = base_oid
         # Checks and the merge state are read for an open PR only. When a first run saw it
         # closed, this is the first look at them.
-        self.baseline = self.baseline or not self.state["opened"]
-        self.state["opened"] = True
+        self.baseline = self.baseline or not self.state["head"]
+        self.state["head"] = head
         if base != self.base:
             self.base = base
             gating = ", ".join(sorted(required)) or "none set, so every CI check gates"
@@ -1038,9 +1053,7 @@ class Watcher:
         self.bots.update(bot for bot, verdict in verdicts.items() if verdict.lasting)
         expected = self.bots | {bot for bot, verdict in verdicts.items() if verdict.expected}
         stops = self.hear_bots(now, verdicts)
-        if len(self.github.heads) > 1:
-            self.overtaken.update(self.handled)
-        handled = {bot for bot in self.handled - self.overtaken if verdicts[bot].stopped and verdicts[bot].wrote}
+        handled = {bot for bot in self.handled if verdicts[bot].stopped and verdicts[bot].wrote and not self.unhandled(bot)}
         stops = {bot: line for bot, line in stops.items() if bot not in handled}
         bot_status: dict[str, str] = {}
         for bot in (bot for bot in verdicts if bot in expected):
@@ -1099,8 +1112,7 @@ class Watcher:
             if merge_state == "DIRTY":
                 self.finish(1, [dirty_line])
             bot_lines = [*stops.values(), *(
-                f"--handled {bot} did not count: this run found something new from {bot}, or a push"
-                for bot in stops if bot in self.handled & self.overtaken
+                f"--handled {bot} did not count: {why}" for bot in stops if bot in self.handled and (why := self.unhandled(bot))
             )] if self.until == "ready" else []
             if fail_lines or bot_lines:
                 self.finish(1, fail_lines + bot_lines)

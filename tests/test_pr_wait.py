@@ -1108,6 +1108,7 @@ def test_a_comment_that_came_with_the_end_is_reported(repo: Repo, state: str, co
     '{"reported": ["c:IC_1"], "summaries": {}, "base_oid": null, "merge_state": null}',  # of the version before
     '{"version": 2, "saved": 9999999999, "reported": [], "summaries": {}, "base_oid": null, "merge_state": null}',
     '{"version": 3, "saved": 9999999999, "reported": [], "summaries": {}, "base_oid": null, "merge_state": null}',
+    '{"version": 4, "saved": 9999999999, "reported": [], "bots": [], "summaries": {}, "opened": true, "base_oid": null, "merge_state": null}',
     '{"version": 999, "reported": []}', '{"version": 2}', "[]", "null", "7", '{"reported": 7}', "not JSON", "",
 ])
 def test_a_state_of_another_version_or_shape_starts_afresh(repo: Repo, state: str):
@@ -1644,6 +1645,10 @@ def test_a_bot_review_that_did_not_end_well_is_an_event_once(repo: Repo, check: 
 STOPS = [macroscope("skipping"), macroscope(**NEUTRAL), macroscope("cancel"), macroscope("fail"), macroscope("fail", conclusion="STALE"),
          macroscope("fail", conclusion="TIMED_OUT")]
 HANDLED = ("--until", "ready", "--handled", "macroscope")
+# Macroscope's summary names the newest commit from then on.
+SUMMARY_FOLLOWS = ("python3 -c \"import json, subprocess; p = '.git/fakegh/pr-state.json'; s = json.load(open(p)); "
+                   "sha = subprocess.check_output(['git', 'rev-parse', '--short=7', 'HEAD'], text=True).strip(); "
+                   "s['comments'][0]['body'] = f'Verdict: The total is off at \\`{sha}\\`'; json.dump(s, open(p, 'w'))\"")
 
 
 def wrote(repo: Repo, trace: str, commit: str = "HEAD") -> dict:
@@ -1728,6 +1733,17 @@ def test_what_else_ready_asks_for_holds_for_a_handled_bot_too(repo: Repo, block,
     assert says in done.stdout and "ready on" not in done.stdout
 
 
+def test_a_check_that_the_base_branch_requires_stops_a_handled_bot_too(repo: Repo):
+    repo.github(checks=[CI, macroscope("fail")], required=["test", CORRECTNESS])
+    repo.pull_request(**wrote(repo, "review"))
+
+    done = repo.wait(*HANDLED)
+
+    assert done.returncode == 1, done.stdout + done.stderr
+    line, = done.stdout.splitlines()
+    assert f"required check failed: {CORRECTNESS}" in line
+
+
 def test_handled_ends_with_a_push(repo: Repo):
     """What the bot writes about the next commit is news."""
     repo.github(checks=[{**CI, "after": 100}, macroscope("fail")])
@@ -1801,12 +1817,6 @@ def test_a_check_that_ran_again_between_two_polls_is_not_handled(repo: Repo):
     assert_stopped_for_news(repo.wait(*HANDLED), "macroscope's review check failed")
 
 
-# Macroscope's summary names the newest commit from then on.
-SUMMARY_FOLLOWS = ("python3 -c \"import json, subprocess; p = '.git/fakegh/pr-state.json'; s = json.load(open(p)); "
-                   "sha = subprocess.check_output(['git', 'rev-parse', '--short=7', 'HEAD'], text=True).strip(); "
-                   "s['comments'][0]['body'] = f'Verdict: The total is off at \\`{sha}\\`'; json.dump(s, open(p, 'w'))\"")
-
-
 @pytest.mark.parametrize("known", [False, True])
 def test_handled_ends_with_a_push_in_the_middle_of_the_first_poll(repo: Repo, known: bool):
     repo.github(checks=[CI, macroscope("fail")])
@@ -1830,6 +1840,64 @@ def test_handled_does_not_cover_a_push_before_the_run(repo: Repo):
     done = repo.wait(*HANDLED)
 
     assert_stopped_for_news(done, f"macroscope's review check failed on {repo.head()}", "The total is off")
+
+
+@pytest.mark.parametrize("lose, why", [
+    (lambda repo: repo.clock.write_text(str(repo.waited() + 7 * 60 * MINUTE)), "the last look was 7 hours ago"),
+    (lambda repo: state_file(repo).write_text("not JSON"), "the saved state is broken"),
+])
+def test_handled_does_not_count_when_the_saved_state_is_lost(repo: Repo, lose, why: str):
+    """The bot's new review is recorded in silence then, as everything that is there."""
+    repo.github(checks=[CI, macroscope("fail")])
+    repo.pull_request(**wrote(repo, "review"))
+    assert repo.wait("--until", "ready").returncode == 1
+    lose(repo)
+    repo.pull_request(reviews=[*wrote(repo, "review")["reviews"], reviewed(repo, "macroscopeapp", "The total is off", number=51)])
+
+    done = repo.wait(*HANDLED)
+
+    assert_stopped_for_news(done)
+    assert why in done.stdout.splitlines()[-1]
+    assert repo.wait(*HANDLED).returncode == 0  # the agent was told, and has looked
+
+
+def test_handled_does_not_cover_a_head_that_came_back(repo: Repo):
+    """Everything on it is known, and the agent spoke of another one."""
+    repo.github(checks=[CI, macroscope("fail", started="2026-01-01T02:00:00Z")])
+    repo.pull_request(**wrote(repo, "summary"))
+    first = repo.head()
+    assert repo.wait("--until", "ready").returncode == 1
+    repo.run("bash", "-c", PUSH)
+    assert repo.wait("--until", "ready").returncode == 1
+    repo.run("bash", "-c", f"git reset -q --hard {first} && git push -qf origin work")
+
+    done = repo.wait(*HANDLED)
+
+    assert_stopped_for_news(done, f"macroscope's review check failed on {first}")
+    assert repo.wait(*HANDLED).returncode == 0
+
+
+def test_handled_does_not_count_for_a_pull_request_that_the_last_run_saw_closed(repo: Repo):
+    repo.github(checks=[CI, macroscope("fail")])
+    repo.pull_request(state="CLOSED", **wrote(repo, "review"))
+    assert repo.wait("--until", "ready").returncode == 1
+    repo.pull_request(state="OPEN")
+
+    done = repo.wait(*HANDLED)
+
+    assert_stopped_for_news(done)
+    assert repo.wait(*HANDLED).returncode == 0
+
+
+def test_a_summary_that_goes_back_to_an_earlier_text_is_news(repo: Repo):
+    repo.github(checks=[CI, macroscope("fail")])
+    for text in ("Off by a cent", "Approved"):
+        repo.pull_request(comments=[said("macroscopeapp", f"Verdict: {text} at `{repo.head()}`", 70)])
+        assert repo.wait("--until", "ready").returncode == 1
+    for text in ("Off by a cent", "Approved"):
+        repo.pull_request(comments=[said("macroscopeapp", f"Verdict: {text} at `{repo.head()}`", 70)])
+
+        assert_stopped_for_news(repo.wait(*HANDLED), f"macroscope summary changed on {repo.head()}: Verdict: {text}")
 
 
 def test_what_another_bot_did_later_leaves_the_handled_one_handled(repo: Repo):
@@ -2065,11 +2133,25 @@ def test_the_script_exits_with_the_code_that_the_help_gives(repo: Repo, until: s
     assert done.stdout
 
 
+def bot_check_item() -> str:
+    """What the skill's item on a bot's review check says that it is for."""
+    skill = (ZAE / "skills/babysit-pr/SKILL.md").read_text()
+    return " ".join(re.search(r"^- `<bot>'s review check .+?: open the link", skill, re.DOTALL | re.MULTILINE)[0].split())
+
+
 @pytest.mark.parametrize("check", STOPS)
 def test_the_skill_names_each_way_in_which_a_bots_check_stops_ready(repo: Repo, check: dict):
     repo.github(checks=[CI, check])
     ended = re.search(r"macroscope's review check (.+?),? (?:without a review, )?on ", repo.wait("--until", "ready").stdout)
-    skill = (ZAE / "skills/babysit-pr/SKILL.md").read_text()
-    listed = " ".join(re.search(r"^- `<bot>'s review check .+?: open the link", skill, re.DOTALL | re.MULTILINE)[0].split())
 
-    assert ended and f"{ended[1]}`" in listed, (ended, listed)
+    assert ended and f"{ended[1]}`" in bot_check_item(), (ended, bot_check_item())
+
+
+def test_the_skills_item_on_a_bots_check_covers_one_that_the_base_branch_requires(repo: Repo):
+    """The first `ready` run stops with that line alone."""
+    repo.github(checks=[CI, macroscope("fail")], required=["test", CORRECTNESS])
+
+    line, = repo.wait("--until", "ready").stdout.splitlines()
+
+    said_first = re.search(rf"(required check failed): {CORRECTNESS}", line)
+    assert said_first and f"`{said_first[1]}` with a bot's review check" in bot_check_item()
