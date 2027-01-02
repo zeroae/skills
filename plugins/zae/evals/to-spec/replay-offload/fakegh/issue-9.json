@@ -1,0 +1,56 @@
+{
+  "body": "## Question\n\nWhat does the command do when AWS takes back a Spot machine in the middle of a piece, and when no runner ever starts, because the repo isn't set up for the runners or the budget is full? Does it retry by itself, and how often? How does it tell a lost piece from a failed one, and how does `retry` choose what to run again?\n\nServes: \"and retry\"\nFound on: charting\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "From [Does the basic path work from push to exit code?](https://github.com/zeroae/gh-offload/issues/4): GitHub refuses a retry with 403 while any piece of the run is still running. So a piece that is lost early can run again only when the others have ended, or in a run of its own."
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\nFrom [What you see during an offload, and how you leave it](https://github.com/zeroae/gh-offload/issues/6): a **Lost piece** is one that stopped before its command ended, without a cancel, so it has no exit code. An Offload with a lost Piece, or one that never started, returns 125. When another Piece failed, that Piece's code wins. Still open here: whether the command first tries again by itself, and how it recognises a lost Piece.\n"
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\nFrom [What a preset can say](https://github.com/zeroae/gh-offload/issues/7): a Preset can have a Shared build, which runs on one machine before the Pieces. If that machine is lost, no Piece starts, so this ticket should cover it too. After a partial re-run, a Piece fetches the files that the first attempt saved, by the runners' README.\n"
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\nFrom [How offloads share the runners with pull requests](https://github.com/zeroae/gh-offload/issues/8), three facts for this ticket:\n\n- **Waiting can be long and is normal.** An Offload has no limit by default, so its Pieces can wait for the vCPU budget behind other Pieces. GitHub cancels a job that is queued for 24 hours.\n- **Two kinds of waiting look different.** A Piece that waits for the budget is `queued`. One held back by `max-pieces` is `pending`, and becomes `queued` when its turn comes.\n- **One shape never starts.** On-Demand is allowed, but each On-Demand budget is 8 vCPUs, so a Piece with `ci-cpu-16` there [waits 25 hours and then vanishes](https://github.com/zeroae/ci-runner/issues/83). The command carries no budget numbers, so this ticket should say whether it refuses that shape.\n"
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**The command runs a lost Piece again by itself, up to two more times, while someone follows the Offload. A failed Piece runs again only when you say `retry`.** The owner agreed on 2027-01-01.\n\n**How a Piece ends**\n\n| | When | Exit code | Run again by itself |\n| --- | --- | --- | --- |\n| Failed | its command ended with another code than 0 | that code | no |\n| Failed, by time | it reached its time limit | 124 | no |\n| Lost | AWS took its machine, GitHub lost contact with it, or Fargate had none for a Piece with services | 125, once the tries are used up | yes, 2 more tries |\n| Unstarted | its Setup failed, or a service never got healthy | 125 | no |\n| The Shared build failed | no Piece ran | the build's own code | no |\n| The Shared build was lost | no Piece ran | 125, once the tries are used up | yes, with all its Pieces |\n\nA real failure still wins over a lost Piece, as settled in [What you see during an offload, and how you leave it](https://github.com/zeroae/gh-offload/issues/6).\n\n**Lost or failed:** AWS's warning decides, not the exit code. ci-runner puts a check run `ci-runner / <job name>` on the commit two minutes before AWS takes a machine. A Piece that ends after it without passing is lost, whatever its code. If it passes, it passed. The warning alone starts nothing: the next try starts when the Piece has ended, or 3 minutes after the warning.\n\n**How it runs again:** a new commit on the same Offload branch, with the same files and a workflow that lists only the chosen Pieces. It starts beside the Pieces that still run. The price: a Shared build runs again, and an Offload can have several GitHub runs, which `list`, `watch` and `cancel` have to gather. The machine stays of the same kind; nothing moves to On-Demand by itself.\n\n**`gh offload retry <id>`**\n\n- runs everything that didn't pass: failed, lost, unstarted and cancelled Pieces\n- `--lost` takes only those without a result, and `retry <id> <item>...` the ones you name\n- always uses the files of that Offload, works while other Pieces still run, and gives each Piece 2 fresh automatic tries\n- returns an exit code for the whole Offload, from each Piece's newest try\n\n**Nobody there** (`--detach`, a closed laptop, an agent's time limit): nothing runs again until someone watches. `watch` on an Offload that still runs takes it over. On one that has ended, it starts nothing, returns 125 and prints the `retry` line. The owner decided against letting the Offload do it from the cloud, since its jobs would need write access to the repo.\n\n**No runner comes**\n\n- Before the push, it refuses a public repo and one outside `zeroae`. It can't check more: a normal token can't read which repos have the runners' App.\n- After 2 minutes, and then every 10, it says that nothing has started, names the causes (a full budget, or a repo that isn't set up), and how to cancel. If no job of the repo ever ran on the runners, it names the setup as the likely one.\n- It keeps waiting. A waiting job costs nothing, and GitHub drops it after 24 hours; the code is then 125.\n- An On-Demand machine with 16 vCPUs never starts, since that budget is 8. The command doesn't refuse it. The waiting line names it as a third cause, and the fix is left to [ci-runner](https://github.com/zeroae/ci-runner/issues/83).\n\n**A stuck job:** if GitHub keeps a job \"in progress\" after its machine is gone, the result doesn't wait for it. The command force-cancels that run once nothing else in it is running. `cancel <id>` stops all runs of the Offload, and nothing is tried again after it.\n\n**What this rests on:** the history of private repos that use the runners. 7 of 193 Spot jobs in 7 mutation runs were lost, in 3 of the runs. GitHub marked most lost jobs as failed only 9 to 12 minutes after the warning, and two ended with \"exit code 130\" like a failed command. Details: [What a lost job looks like](https://github.com/zeroae/gh-offload/blob/aad6a12442d57835cb82257ecc48e231fde93f55/docs/research/github-actions-runs.md#what-a-lost-job-looks-like).\n\n**Not tried:** no run was started for this ticket, so a second commit beside a run that still goes, and a real loss during an Offload, are still to be seen.\n\nThe reasons are in ADR-0001-008 (new commit) and ADR-0001-009 (the warning decides). ADR-0001-003 has the new exit codes, and the glossary has **Unstarted piece** and **Try**, with **Lost piece** and **Failed piece** sharpened: [commit](https://github.com/zeroae/gh-offload/commit/aad6a12442d57835cb82257ecc48e231fde93f55).\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:grilling"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 9,
+  "state": "CLOSED",
+  "title": "What happens when a piece is lost or never starts",
+  "url": "https://github.com/zeroae/gh-offload/issues/9",
+  "id": 900009,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}

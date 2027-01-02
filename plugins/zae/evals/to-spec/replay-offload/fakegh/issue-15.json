@@ -1,0 +1,32 @@
+{
+  "body": "## Question\n\nWhat is one Item of a full mutation run, and how long does the slowest Piece take? Options for the Item: a numbered share of all mutants, a source file or module, or a package. Each Piece must end within 110 minutes, a list holds at most 256 Items, and each Piece also pays for its start, its setup and fetching the Shared build. Try it on the private project whose run takes over 8 hours on a workstation today, within what is left of the map's $5 for trials. Record the size of machine, the number of Items, the slowest and the median Piece, the time from start to end, and the cost. Say also whether the repo's own command can print the Items, or whether gh-offload needs something for it.\n\nServes: \"covers single commands, lists of items\"\nFound on: #8\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**One Item is a numbered share of all changes, such as `7/24`, dealt out in turn. The repo's own command prints the shares, and gh-offload needs nothing new for it.** The owner agreed on 2027-01-01.\n\n```yaml\nitems:\n  run: seq -f '%g/24' 0 23\n```\n\nShare `k/N` has the changes `k`, `k+N`, `k+2N` and so on. The repo picks N, aiming at about 1 hour for each Piece.\n\n**The trial:** one full run in a private repo, 3,349 changes against unit tests and suites with a database service. On one workstation, the suites alone took over 8 hours.\n\n| | |\n| --- | --- |\n| Machines | 24 Pieces with 4 vCPUs on Fargate Spot; the Shared build with 16 vCPUs on EC2 Spot |\n| Slowest Piece | 76 min |\n| Median Piece | 51 min, of it 1 min of setup |\n| Shared build | 23 min |\n| Start to end | 101 min, without the two Pieces that were lost; 173 min with them, after a retry started by hand |\n| Cost, by estimate | about $1.94 with the retry |\n\n**Why not the other splits.** These are worked out from the measured time of each change, and come out up to 38% low:\n\n| One Item | Pieces | Slowest Piece | |\n| --- | ---: | ---: | --- |\n| a source file | 39 | 353 min | too long |\n| a module | 3 | 718 min | too long |\n| a block of neighbouring changes | 24 | 242 min | too long |\n| a share of 12 | 12 | 108 min | too close to 110 |\n| a share of 64 | 64 | 39 min | costs about 60% more, since each Piece runs nearly every suite once |\n\n**The result is close to that of the workstation:** no test notices 394 changes, and 379 of them match its list of 424. The differences were not all traced.\n\n**The repo has to put all changes into one build** and switch them on one at a time. The tool for that belongs to the repo. `cargo mutants --shard` alone builds for each change: at the rate of one short trial, about 180 machine-hours and $13 for this list, with unit tests only.\n\n**For other tickets**\n\n- AWS took two machines. Both Pieces ran again through a second commit on the same branch while others still ran, which [What happens when a piece is lost or never starts](https://github.com/zeroae/gh-offload/issues/9) had not tried. The Shared build had to run again: 23 min and $0.15.\n- GitHub showed both lost Pieces as cancelled, 8 s after the warning. So \"The operation was canceled.\" alone doesn't mean that somebody cancelled.\n- The Shared build gets no services, so this one started its own database with Docker, on EC2 Spot.\n- The Offload went on while the workstation restarted, and could be followed again afterwards.\n\n**The prototype** is on [`prototype/15-split-a-mutation-run`](https://github.com/zeroae/gh-offload/tree/prototype/15-split-a-mutation-run/prototype). Keep these parts: the job for the Shared build and the download in each Piece, and the second commit that lists only the lost Items. The report and the calculation of other splits are scaffolding.\n\n**Not tried:** more than 24 Pieces, and a second full run with another split. All trials of this ticket cost about $2 by estimate.\n\nDetails: [A full mutation run in pieces](https://github.com/zeroae/gh-offload/blob/0b996355b85215d1101fc95a5b8e6c74d94101d7/docs/research/mutation-run.md), [commit](https://github.com/zeroae/gh-offload/commit/0b996355b85215d1101fc95a5b8e6c74d94101d7).\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:prototype"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 15,
+  "state": "CLOSED",
+  "title": "How is a full mutation run split into pieces?",
+  "url": "https://github.com/zeroae/gh-offload/issues/15",
+  "id": 900015,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}

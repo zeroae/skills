@@ -1,0 +1,32 @@
+{
+  "body": "## Question\n\nDo output windows work on our runners, and how late do the lines arrive? The command runs as a background step, and short steps after it each show the next seconds of its output, with the last line as the next step's name.\n\n#12 found this route in GitHub's documents and the runner's source, but started no run. Try it in the canary repo with one Offload of three Pieces, about 6 minutes each, one of them with a service. The [note](https://github.com/zeroae/gh-offload/blob/wayfinder/1/docs/research/live-output.md#still-unproven) names a test for each point:\n\n- background steps in a private repo on our runners, also on the patched one with a service\n- the exit code in the annotation, once\n- how late the lines are, and whether any are lost or doubled\n- the time that leftover windows add after the command ends\n- step names that show while the job runs, and how long they may be\n- what a cancelled run leaves to read\n- the 2 MB block in a private repo\n- the size and time of the list of jobs, as a hint for 256 Pieces\n\nIf it fails, a log is shown when its step ends.\n\nServes: \"returns its logs and exit code as if it had run locally\"\nFound on: #12\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**Yes. Output windows work on our runners, and the first version shows a command's output live this way.** The owner agreed on 2027-01-01.\n\nOne Offload of three Pieces on Fargate Spot, in a private repo:\n\n| Point | Result |\n| --- | --- |\n| Background steps, also on the patched runner with a service | Work, with runner 2.339.1 |\n| Exit code | 7, in the annotation, once |\n| How late the lines are | Median 13 to 14 s, at most 36 s, with windows of 10 and 30 s |\n| Lines lost or doubled | None of 50,580, 50,000 of them printed at once |\n| Leftover windows | 113 skipped in less than 0.1 s |\n| Step names while the job runs | Shown; 2,000 characters arrived whole |\n| A cancelled run | All windows and the command's own log can be read. The command printed for about 17 s after the request |\n| The 2 MB block in a private repo | Holds: 404 before, then readable while the step runs |\n| List of jobs | 74 KB and 0.4 s for 3 Pieces, so about 6 MB for 256 (inferred) |\n\n**The price:** each Piece's page on GitHub has a list of 124 windows, most of them skipped, and the job's full log holds each line twice. Following 3 Pieces took 163 requests in 6 minutes.\n\n**The prototype** is on [`prototype/13-output-windows`](https://github.com/zeroae/gh-offload/tree/prototype/13-output-windows/prototype). Keep these parts:\n\n- `show-window`: it remembers how far it read, shows whole lines only until the command ends, prints as it reads so that a cancelled window keeps its lines, and looks for the end before it reads, so that nothing written last is missed\n- the `::stop-commands::` around each window's lines: otherwise a `::error::` that the command prints would count again\n- the last line as the next window's name, through `GITHUB_ENV`\n- the `wait` step, and after it one step with `if: always()` for what the windows missed\n- 124 windows, of 10, 30 and then 60 s, for 110 minutes\n\nThe client must also remove the byte-order mark that GitHub puts at the start of every 2 MB of a log. The three commands, the fixed polling and the report are scaffolding.\n\n**Not tried:** 256 Pieces, windows of 60 s, EC2, and a command longer than 12 minutes.\n\nDetails: [What the trial showed](https://github.com/zeroae/gh-offload/blob/2c671885cea4e46356453f23b866f7465881eef9/docs/research/live-output.md#what-the-trial-showed), commit 2c671885cea4e46356453f23b866f7465881eef9.\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:prototype"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 13,
+  "state": "CLOSED",
+  "title": "Do output windows show a command's lines while it runs?",
+  "url": "https://github.com/zeroae/gh-offload/issues/13",
+  "id": 900013,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}

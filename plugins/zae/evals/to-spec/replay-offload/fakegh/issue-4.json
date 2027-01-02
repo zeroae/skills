@@ -1,0 +1,38 @@
+{
+  "body": "## Question\n\nDoes an offload work end to end: snapshot, generated workflow, push, follow, exit code, clean-up? Try it with two pieces in the canary repo, in the forms the Destination needs:\n\n- no service, on Fargate Spot\n- one service container on Fargate Spot\n- a command that starts its own container with Docker, on EC2 Spot\n- one failing piece, so the exit code is seen to be right\n\nWrite down the time from the command to the first line of output. A throwaway script will do. Before the push, show that the user's branch, index and stash are as they were.\n\nServes: \"One command sends a long test run or build from a working tree to the ZeroAE CI runners\"\nFound on: charting\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "[What GitHub allows for retries, logs and finding a run](https://github.com/zeroae/gh-offload/issues/3) left some points that only a trial can settle. Its [note](https://github.com/zeroae/gh-offload/blob/wayfinder/1/docs/research/github-actions-runs.md) names a test for each. This trial can answer most of them on the way: a retry after the branch is deleted, step logs of a job that still runs, the delay before a run is listed, and whether deleting the branch starts a workflow. The run of 257 jobs is not for this trial."
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "**Yes.** An offload works end to end in all four forms, each with two pieces, in the canary repo. The owner agreed on 2027-01-01.\n\n| Form | Command to first line, on the runner | Exit code |\n| --- | --- | --- |\n| No service, Fargate Spot | 35 s and 77 s | 0 |\n| One service container (Redis), Fargate Spot | 52 s and 53 s | 0 |\n| The command starts its own container, EC2 Spot | 92 s and 93 s | 0 |\n| One piece fails with 7, the other passes, Fargate Spot | 34 s and 35 s | 7 |\n\nThe 77 s is one piece that GitHub called started 33 s before its first step began. These times are when the runner printed the line. The workstation could show it only after the command had ended, see below.\n\n**The user's state.** Branch, HEAD, index, stash, refs, status and every file, ignored ones too, were the same before the push and after clean-up. The tree had staged, unstaged, deleted, untracked and ignored files, and a commit that was never pushed. Three offloads from one tree at the same time didn't disturb each other. All but the ignored file arrived.\n\n**What the [open points of the research](https://github.com/zeroae/gh-offload/blob/wayfinder/1/docs/research/github-actions-runs.md#still-unproven) turned out to be:**\n\n- **Retry after the branch is deleted** works, with `gh run rerun --failed` and with the API, on the same commit. Tried up to 3 minutes after the deletion, so it says nothing yet about days.\n- **Retry while another piece runs** is refused with 403.\n- **After a partial retry,** `filter=latest` lists every piece, with new job ids also for those that didn't run again.\n- **Logs:** a running step and a running job answer 404. A step's log was there at the first look, 4 to 6 seconds after the step ended, also while its job still ran. Live output is now [a ticket of its own](https://github.com/zeroae/gh-offload/issues/12).\n- **The run is listed** 2.4 to 2.6 s after the push in the plain list of runs, but 4.4 to 7.4 s with the `head_sha` filter (10 pushes). The check suites of the commit show it after 2.7 to 2.9 s.\n- **One push starts every workflow that matches it:** a second workflow in the snapshot ran as well. 18 deletions of a branch started nothing, but the default branch there has no workflow on push, so that case is still open.\n\n**The prototype** is on [`prototype/4-basic-path`](https://github.com/zeroae/gh-offload/tree/prototype/4-basic-path/prototype). Keep these parts:\n\n- the snapshot: a copy of the index, `git add --all` into it, `write-tree` and `commit-tree`, so nothing of the user's is written but loose objects\n- the push to the remote's URL instead of its name, so no remote-tracking branch appears\n- the workflow written as JSON, which GitHub reads as YAML, so no value needs quoting by hand\n- one fixed name for the workflow file, since GitHub lists every name for ever\n- the exit code from the job's annotation, `Process completed with exit code 7.`, and not from the log\n\nThe flags, the `{}` for the item, the layout of the output and the rule \"the first failed piece's code wins\" are scaffolding; the last two belong to [What you see during an offload, and how you leave it](https://github.com/zeroae/gh-offload/issues/6).\n\n**Two traps.** `gh api` prints nothing of a log that has colours in it unless it gets `--allow-escape-sequences`. The push skips the user's hooks, and Git LFS uploads its files from one; LFS was not tried.\n\nThe trial used 18 short jobs on the runners, a few cents by estimate. What it showed about the branch is in [ADR-0001-001](https://github.com/zeroae/gh-offload/commit/dd873374dafc994e07feeb63d426261ea6a0fa29).\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:prototype"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 4,
+  "state": "CLOSED",
+  "title": "Does the basic path work from push to exit code?",
+  "url": "https://github.com/zeroae/gh-offload/issues/4",
+  "id": 900004,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}

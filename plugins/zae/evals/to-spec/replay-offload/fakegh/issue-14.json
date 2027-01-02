@@ -1,0 +1,38 @@
+{
+  "body": "## Question\n\nDo Git LFS files and submodules reach the runner as the command would see them locally? #5 decided that an Offload sends new LFS content and fetches the public submodules that are checked out in the working tree. Both were tried only against a local remote, not against GitHub or on a runner. Try them in the canary repo:\n\n- GitHub takes the push when `git lfs push <remote> <commit>` went first, and what it says when it didn't\n- the runner's checkout fetches the LFS content, and how much time that adds\n- exactly the submodules that are checked out locally are fetched, at the commit the snapshot names, and no others\n- how the command can tell before the push that a submodule is private, or that its commit isn't on its remote\n- a retry after the Offload branch is deleted still finds the LFS content\n- the user's state stays the same, as in #4\n\nIf LFS fails, the command refuses a Snapshot that holds LFS files.\n\nServes: \"from a working tree\"\nFound on: #5\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\nFrom [When offload branches are deleted, and by whom](https://github.com/zeroae/gh-offload/issues/10), two things change for this ticket:\n\n- **New LFS content is now refused** unless `--allow <path>` names the file, because GitHub keeps it for good. So also try how the command finds out, before it pushes anything, which LFS content GitHub lacks. Files whose content GitHub already has must go through without a flag.\n- **Use small files in the trial:** whatever it uploads to LFS stays in the canary repo.\n"
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**Yes, both reach the runner. And a change of direction from the owner, 2027-01-01: an Offload never uploads LFS content.** Files the user has already uploaded go through. An Offload with any other LFS content is refused, and `--allow` doesn't change that.\n\n**Git LFS, tried in the canary repo**\n\n- **Finding out before the push:** the command asks GitHub's LFS server for a download of each file (`objects/batch`). It answers 404 for what it lacks, took about 0.4 s, and changes nothing. `git lfs push --dry-run` is no use: it lists every file, uploaded or not.\n- **A push without the content** is refused by GitHub with `GH008: Your push referenced at least 1 unknown Git LFS object`. So nothing slips through if the command's own check is wrong.\n- **How the user uploads a file:** `git lfs push --object-id origin <id>`. It worked without pushing a branch, so the refusal can print it ready to paste.\n- **On the runner:** the image has no git-lfs, and `actions/checkout` with `lfs: true` fails without it. A step that downloads git-lfs's own release took 1 s, and `apt` took 9 s. With it the content arrived on x64 and arm64, and `git status` was clean. The checkout step took 2 to 4 s with one 2 KB file. Nothing in the ci-runner stack has to change.\n- **Retry:** re-running the run after its branch was deleted still found the content, a minute or so later.\n- **A workstation without git-lfs** puts the whole file into the snapshot, and no check notices. So a new or changed file that the attributes give to LFS, but that isn't a pointer, is refused too. That rule is not built in the prototype.\n\n**Submodules**\n\n- Exactly those checked out arrived, at the commit in the snapshot: one behind its branch, one with an SSH address, one with a relative address, and a nested one. The two that weren't checked out stayed empty. The step took 2 s for five.\n- **Private, or a commit that isn't on its remote:** before the push, the command fetches that one commit without any credentials, which is what the runner will do. `not our ref` means that the commit is missing, and a refused login means private or gone. About 0.2 s each. All three refusals worked: edits, unpushed commit, private.\n\n**The user's state** (branch, HEAD, index, stash, refs, status, files) was the same before the push and after clean-up. The checks do leave a copy of a changed LFS file in the clone's own LFS store, as `git add` does.\n\n**The prototype** is on [`prototype/14-lfs-and-submodules`](https://github.com/zeroae/gh-offload/tree/prototype/14-lfs-and-submodules/prototype). Keep: `lfs_files` and `lfs_lacking`, `submodules` with its fetch without credentials, and the submodule step that sets the checked address on the runner instead of trusting `.gitmodules`. `--raw`, `--no-lfs` and `--install apt` are scaffolding. The real version should also check the checksum of the git-lfs download.\n\n**Not tried:** LFS files of real size, LFS files inside a submodule, an `.lfsconfig` that names another LFS server, and the machines with Docker. One file of 2 KB stays in the canary repo's LFS storage.\n\nThe trial used 7 short jobs on the runners. The reasons are in ADR-0001-002: [commit](https://github.com/zeroae/gh-offload/commit/fe5b7e49d19f81d5f2e1ed06729541ce6abdd0f9).\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:prototype"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 14,
+  "state": "CLOSED",
+  "title": "Do LFS files and submodules reach the runner?",
+  "url": "https://github.com/zeroae/gh-offload/issues/14",
+  "id": 900014,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}

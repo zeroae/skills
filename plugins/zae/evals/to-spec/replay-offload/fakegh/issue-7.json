@@ -1,0 +1,32 @@
+{
+  "body": "## Question\n\nWhich keys does `.github/offload.yml` have, and what does each mean? Which GitHub keys pass through unchanged, which does the command own, and which does it refuse? How a preset names its items, its shared build and the files to keep; how a repo says what every machine must set up; and what wins when a flag and the preset disagree.\n\nServes: \"presets, service containers, a build shared by every piece\"\nFound on: charting\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**A Preset is a cut-down GitHub job plus five words of our own, and the command refuses every other key.** The owner agreed on 2027-01-01.\n\n```yaml\n# .github/offload.yml, read from the working tree\nruns-on: [ci-cpu-4, arm64]    # the repo's defaults, also for plain commands\nenv: { CARGO_TERM_COLOR: always }\nsetup:                        # GitHub steps: every Piece and the Shared build\n  - uses: dtolnay/rust-toolchain@stable\n\npresets:\n  integration:\n    runs-on: [ci-fargate-spot, ci-cpu-2]   # arm64 comes from above\n    timeout-minutes: 25\n    env:\n      TEST_DATABASE: \"http://127.0.0.1:8000\"\n      TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}\n    services: { ... }         # as in a GitHub workflow\n    items:\n      run: tools/test.sh list # or a written list\n    build:\n      runs-on: [ci-spot, ci-cpu-8]\n      run: tools/test.sh build\n      path: ci-bin\n    run: tools/test.sh \"$OFFLOAD_ITEM\"\n```\n\n**Keys**\n\n| | |\n| --- | --- |\n| GitHub's, same meaning | `runs-on`, `env`, `services`, `timeout-minutes`, `run`, `working-directory` |\n| Our own | `presets`, `setup`, `items`, `build`, `path` |\n| Added by the command | `self-hosted`, the job label, `ci-services`, the matrix, `permissions`, the checkout, the output windows |\n| Refused before the push, with the line and what to use instead | everything else, such as `permissions`, `environment`, `steps`, `needs`, `if`, `strategy`, `container`, `concurrency`; also wrong runner labels |\n\n- **Setup:** one list for the repo. A Preset can replace it with a `setup` of its own.\n- **Items:** a written list, or a command that prints one Item on each line and runs on the workstation before the push. Every Piece of a Preset gets the same machine and services; groups that need another machine are a Preset of their own.\n- **The Item in the command:** `$OFFLOAD_ITEM`. On the command line the word `{}` stands for it too, since the local shell would expand the variable too early.\n- **Shared build:** `run`, one file or folder as `path`, and its own `runs-on`, `env` and `timeout-minutes` if needed; the rest comes from the Preset. The files land at the same path in each Piece. It gets no services.\n- **Files to keep:** no key. An Offload returns output and exit code only, see [Files from an offload come back to the workstation](https://github.com/zeroae/gh-offload/issues/11).\n\n**What wins**\n\n- Flag, then Preset, then the top of the file, then the command's own default.\n- `env` and `services` merge by name, and `runs-on` by part: capacity, size, architecture. So `--cpu 8` changes the size alone. A list of Items is replaced as a whole.\n- `gh offload <preset> -- <command>` runs that command in the Preset's surroundings, in place of its `run`.\n- Flags exist for capacity, size, architecture, Items, `env` and timeout. Services, Setup and the Shared build are written only in the file.\n\n**Defaults:** 4 vCPUs, the architecture of the workstation, and 110 minutes, which is also the most. The capacity is left to [How offloads share the runners with pull requests](https://github.com/zeroae/gh-offload/issues/8).\n\n**Access,** decided by the owner: a Preset may name the repo's secrets in `env`, `services` and `setup`, but a flag can't. `id-token: write` is added only for a Shared build, because the artifact store asks for it. Jobs get nothing else. `env` applies to the whole job, as on GitHub, so the Setup steps see its secrets too.\n\n**What follows from this and was not asked:** a Preset can't have the name of a subcommand, such as `list`, `watch`, `cancel` or `retry`.\n\nThis was settled from the runners' README and the workflows of private repos that use them. No run was started.\n\nThe reasons are in [ADR-0001-005](https://github.com/zeroae/gh-offload/blob/wayfinder/1/docs/adr/0001-005-preset-is-a-cut-down-github-job.md) and [ADR-0001-006](https://github.com/zeroae/gh-offload/blob/wayfinder/1/docs/adr/0001-006-secrets-by-name-no-other-access.md), and the glossary now has **Setup**: [commit](https://github.com/zeroae/gh-offload/commit/8cc8f5f14f5f53a62dd3aeb7576ade954b856cd8).\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:grilling"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 7,
+  "state": "CLOSED",
+  "title": "What a preset can say",
+  "url": "https://github.com/zeroae/gh-offload/issues/7",
+  "id": 900007,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}

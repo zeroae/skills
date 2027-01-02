@@ -1,0 +1,38 @@
+{
+  "body": "## Question\n\nHow does a new version of the command reach a workstation, and what happens when an old one meets something newer? Settle how a release is made and what it holds, for which systems it is built, how a user learns that an update exists, and what an old version does when the runners' labels, the name of their check run, or the keys of `.github/offload.yml` have changed.\n\nServes: \"It works for the owner and their agents in private `zeroae` repos\"\nFound on: charting\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\nFrom [How agents learn the command, and when they offload](https://github.com/zeroae/gh-offload/issues/16), for this ticket:\n\n- **Two things are installed separately:** the extension with `gh extension install`, and a plugin `offload` from `zeroae/skills` with the skill for agents. An agent installs a missing extension by itself. Whether it may also upgrade an old one is open here.\n- **An old command and a new skill fit together,** since the skill names no flags except through `--help`. It does name `--allow`, `watch`, `retry`, `cancel` and exit code 125, so a change to one of those has to reach both.\n- From [ADR-0001-005](https://github.com/zeroae/gh-offload/blob/wayfinder/1/docs/adr/0001-005-preset-is-a-cut-down-github-job.md): an old version refuses a Preset with a newer key, and its message says that an upgrade may help.\n"
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**A pushed version tag makes the release, the command itself says when a newer one exists, and a command that is a major version behind refuses to start an Offload.** The owner agreed on 2027-01-01.\n\n**Release**\n\n- Pushing a tag such as `v1.2.3` starts a workflow that builds, attaches the files and only then publishes. `gh extension install` fails on a release without files. [`cli/gh-extension-precompile`](https://github.com/cli/gh-extension-precompile) does most of it, with a build script of our own for the shorter list of systems.\n- **It holds** 4 files: Linux and macOS, each for arm64 and amd64. On any other system `gh` refuses the install with a clear message. Windows users can take the Linux build inside WSL.\n- The notes come from zae's `changelog` script. The files are not signed, since `gh` checks no signature on install.\n- The first release is 1.0.0, because the rule below rests on the major number.\n\n**How a user learns of an update**\n\n- Each Offload asks GitHub for the newest release and prints one line with `gh extension upgrade offload` when there is one. The notice of `gh` itself isn't enough: it shows only at a terminal, and only after a command that succeeded.\n- An agent may upgrade by itself, before its next Offload, and says so. This is one more rule for the skill of [How agents learn the command, and when they offload](https://github.com/zeroae/gh-offload/issues/16). On Linux the file can't be replaced while another Offload runs from it; the upgrade then fails.\n\n**When an old version meets something newer**\n\n| | What it does |\n| --- | --- |\n| A newer release with the same major number | prints the line and goes on |\n| A newer release with a higher major number | refuses to start or `retry`, returns 125 and prints the upgrade command. `list`, `watch` and `cancel` work, with a warning |\n| GitHub doesn't answer within 2 s after everything else is ready | goes on |\n| An unknown key in `.github/offload.yml`, or an unknown label | refuses before the push, as settled in [What a preset can say](https://github.com/zeroae/gh-offload/issues/7), and names the upgrade only if a newer release exists |\n| No runner after 2 minutes | its message also names a newer version, if there is one |\n| An Offload that another major version started | `list`, `watch` and `cancel`, but no `retry` and no automatic new try of a Lost piece |\n\n**What makes a version major:** an older one would wait for nothing or misread a result; a name that the agents' skill uses changes (`--allow`, `watch`, `retry`, `cancel`, 125); or a Preset key goes away or changes its meaning. A new key or flag is a minor version.\n\n**When the runners change their labels or check run:** first a release that knows both names, then at least a day, then the runners. ci-runner's own list of affected jobs can't show `gh offload`, so an issue there asks for this rule: [A change of the labels or the check run tells gh-offload first](https://github.com/zeroae/ci-runner/issues/142).\n\n**What this rests on:** the source of `gh` and of its release action, read on 2027-01-01, and one check on Linux that a running program's file can't be overwritten.\n\n**Not tried:** no release was made. macOS is untried altogether: tests there can run on GitHub's own runners, and Ctrl-C needs one try on a real Mac before 1.0.0.\n\nThe reasons are in [ADR-0001-011](https://github.com/zeroae/gh-offload/blob/wayfinder/1/docs/adr/0001-011-old-major-version-refuses-to-start.md), and ADR-0001-005 now says when the message names an upgrade: [commit](https://github.com/zeroae/gh-offload/commit/1062c6d1443e61b1db134fe735f57ab705cf7607).\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:grilling"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 17,
+  "state": "CLOSED",
+  "title": "How a new version reaches workstations",
+  "url": "https://github.com/zeroae/gh-offload/issues/17",
+  "id": 900017,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}

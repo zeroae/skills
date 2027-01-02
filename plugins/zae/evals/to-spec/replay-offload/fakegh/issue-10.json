@@ -1,0 +1,62 @@
+{
+  "body": "## Question\n\nWhen does an offload branch go, and who deletes it? After success, after failure, after the time in which a retry is possible, and when the workstation went away before the end. A job has no right to write to the repo by default, and giving it one is for the owner.\n\nServes: \"as if it had run locally\"\nFound on: charting\n",
+  "comments": [
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "From [Does the basic path work from push to exit code?](https://github.com/zeroae/gh-offload/issues/4): a retry worked up to 3 minutes after the branch was deleted, on the same commit. Nothing is known yet about days. If this decision needs that, repeat the retry on an old run first."
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "From [What may a snapshot contain?](https://github.com/zeroae/gh-offload/issues/5): an Offload also uploads new Git LFS content to the repo's LFS storage. Deleting the Offload branch doesn't remove it from there, so this ticket should say whether that is accepted."
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\nFrom [What you see during an offload, and how you leave it](https://github.com/zeroae/gh-offload/issues/6): an Offload goes on when the terminal closes, a time limit kills the command, or the user leaves with `d`. So the workstation is often not there at the end, and the deletion of the branch can't count on it. `watch <id>` must also work after the end, with the same exit code.\n"
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\nFrom [What happens when a piece is lost or never starts](https://github.com/zeroae/gh-offload/issues/9), three facts for this ticket:\n\n- **A retry is now a new commit on the Offload branch,** not GitHub's own re-run. So GitHub's limit of 30 days doesn't apply, and `retry` works for as long as the branch, or its commit, exists. Nothing settles yet how long that should be.\n- **The branch must outlive the first run.** Lost Pieces run again while others still go, or after the run has ended, and `watch`, `list` and `cancel` find all runs of an Offload by its branch.\n- **Jobs get no write access.** The owner decided against it for the automatic retry, so a deletion from inside the Offload would need that question again.\n"
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**A branch goes at once when every Piece has passed, and after 7 days otherwise. The `gh offload` command deletes it, now or at its next use.** The owner agreed on 2027-01-01.\n\n**When**\n\n| The Offload | Its branch goes |\n| --- | --- |\n| Every Piece passed, and no run of it still goes | at once |\n| Anything else: failed, lost, unstarted or cancelled Pieces | 7 days after its last run ended; a new Try starts the 7 days again |\n| It never got a run | 7 days after the push |\n\n**Who:** whoever follows the Offload, when the branch is due. If nobody was there, the next `gh offload` command in that repo clears everything overdue, whoever started it. It asks nothing, and a failed deletion doesn't change the command's own result. Jobs get no new access. The owner accepts that the last branches stay in a repo where nobody uses the command again.\n\n**What it never deletes:** a branch whose newest commit this command didn't make, or one with a run that goes or waits. The deletion names the commit that was checked, so it can't remove a retry that was pushed in between.\n\n**After the branch is gone**\n\n- `watch` and `list` still work. They find the runs by the branch's name, for the 90 days that GitHub keeps them.\n- `retry` tries to bring the branch back from the old run's commit. If GitHub no longer has it, the command says so, suggests a new Offload and returns 125. So a retry is certain for 7 days, and likely after that.\n- Logs on the workstation go after 30 days, in the same clean-up.\n\n**Git LFS, changed from [What may a snapshot contain?](https://github.com/zeroae/gh-offload/issues/5):** an Offload with LFS content that GitHub doesn't have yet is now refused, and names the files and their sizes. `--allow <path>` lets a file through. The reason: GitHub keeps such content for good and bills its storage. Only GitHub support, or deleting the repo, removes it.\n\n**What this rests on**\n\n- GitHub still handed out all 17 commits that were tried and that no branch, tag or pull request holds. Their runs were 7 to 48 days old. GitHub promises nothing about this.\n- A trial Offload was still listed by its branch's name after that branch was deleted.\n- All 23 private repos keep runs for 90 days, and only a demo repo has a workflow that starts on every push.\n\n**Not tried:** bringing a branch back for a retry, and whether a deletion starts a workflow whose push trigger has no filter.\n\nThe reasons are in ADR-0001-010, and ADR-0001-002 has the new LFS rule: [commit](https://github.com/zeroae/gh-offload/commit/925d942821c51821218f945ba18a7be1e8e2f56d).\n"
+    },
+    {
+      "author": {
+        "login": "eval-owner"
+      },
+      "body": "> [!NOTE]\n> 🤖 **Claude Opus 5.6 responding on behalf of Patrick Sodré**\n\n**Changed by [Do LFS files and submodules reach the runner?](https://github.com/zeroae/gh-offload/issues/14), on the owner's word of 2027-01-01:** an Offload never uploads LFS content, and `--allow` no longer lets an LFS file through. Files whose content GitHub already has still go. The rest of this answer stands.\n"
+    }
+  ],
+  "labels": [
+    {
+      "name": "wayfinder:grilling"
+    }
+  ],
+  "milestone": {
+    "number": 1,
+    "title": "Offload long runs",
+    "state": "open",
+    "html_url": "https://github.com/zeroae/gh-offload/milestone/1"
+  },
+  "number": 10,
+  "state": "CLOSED",
+  "title": "When offload branches are deleted, and by whom",
+  "url": "https://github.com/zeroae/gh-offload/issues/10",
+  "id": 900010,
+  "assignees": [
+    {
+      "login": "eval-owner"
+    }
+  ]
+}
